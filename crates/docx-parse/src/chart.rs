@@ -2,7 +2,9 @@
 
 use indexmap::IndexMap;
 use ooxml_drawingml::chart::{ChartXml, parse_chart_space};
-use ooxml_drawingml::resolve_color_value_to_hex;
+use ooxml_drawingml::{
+    resolve_color_value_alpha, resolve_color_value_to_hex, resolve_color_value_to_rgba_hex,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::drawingml::parse_color_element;
@@ -45,7 +47,12 @@ impl ChartXml for XmlElement {
     }
 
     fn solid_fill_hex(&self) -> Option<String> {
-        resolve_color_value_to_hex(parse_color_element(Some(self)).as_ref())
+        let color = parse_color_element(Some(self))?;
+        if resolve_color_value_alpha(&color) < 1.0 {
+            resolve_color_value_to_rgba_hex(Some(&color), None)
+        } else {
+            resolve_color_value_to_hex(Some(&color))
+        }
     }
 }
 
@@ -415,6 +422,25 @@ mod tests {
         assert!(!chart.axis_list.as_ref().unwrap()[0].reversed);
         assert!(chart.axis_list.as_ref().unwrap()[1].reversed);
         assert!(!chart.axis_list.as_ref().unwrap()[0].hidden);
+    }
+
+    #[test]
+    fn a_translucent_gridline_keeps_its_alpha() {
+        let color = |alpha: &str| {
+            parse(&format!(
+                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart/><c:valAx><c:axId val="2"/><c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="112233">{alpha}</a:srgbClr></a:solidFill></a:ln></c:spPr></c:majorGridlines></c:valAx></c:plotArea></c:chart></c:chartSpace>"#
+            ))
+            .axis_list
+            .unwrap()[0]
+                .major_gridline_line
+                .clone()
+                .unwrap()
+                .color
+                .unwrap()
+        };
+        assert_eq!(color(""), "#112233");
+        assert_eq!(color(r#"<a:alpha val="100000"/>"#), "#112233");
+        assert_eq!(color(r#"<a:alpha val="50000"/>"#), "#11223380");
     }
 
     #[test]

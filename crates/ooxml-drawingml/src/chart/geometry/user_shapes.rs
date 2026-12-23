@@ -1,9 +1,9 @@
 //! The shapes of a chart's `c:userShapes` part, laid over the finished chart.
 
 use super::{
-    EMU_PER_PIXEL, Emitter, LABEL_TEXT_SLACK, MAX_LABEL_CHARS, MAX_PLOT_COORD, PlotOp, PlotRect,
-    PlotSink, PlotStroke, PlotTextStyle, ResolvedText, TITLE_ASCENT_EM, TITLE_LINE_EM, TextAnchor,
-    fallback_font_width, hex, line_width, measured_text_width, plot_fill_color,
+    EMU_PER_PIXEL, Emitter, LABEL_TEXT_SLACK, MAX_LABEL_CHARS, MAX_PLOT_COORD, NO_FILL, PlotOp,
+    PlotRect, PlotSink, PlotStroke, PlotTextStyle, ResolvedText, TITLE_ASCENT_EM, TITLE_LINE_EM,
+    TextAnchor, fallback_font_width, hex, line_width, measured_text_width, plot_fill_color,
     plot_fill_from_model, plot_text_from_model, push_text_aligned,
 };
 use crate::GeometryPathCommand;
@@ -13,8 +13,6 @@ use crate::geometry::{preset_geometry_default_adjustments, preset_geometry_to_pa
 /// Excel's text box text where nothing sets it: 11 pt black.
 const SHAPE_TEXT_PX: f64 = 11.0 * 4.0 / 3.0;
 const SHAPE_TEXT_COLOR: &str = "000000";
-/// Paints a path that only strokes.
-const NO_FILL: &str = "#FFFFFF00";
 
 pub(super) fn emit_user_shapes<S: PlotSink + ?Sized>(
     ops: &mut Emitter<'_, S>,

@@ -338,6 +338,12 @@ pub struct ChartMarker {
     pub size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// `c:marker/c:spPr/a:noFill`: only the outline is painted.
+    #[serde(rename = "noFill", default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill: bool,
+    /// `c:marker/c:spPr/a:ln`: the marker's outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<ChartLine>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -347,6 +353,9 @@ pub struct ChartPoint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub explosion: Option<f64>,
     pub color: String,
+    /// `c:dPt/c:marker`, which replaces the series' own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<ChartMarker>,
 }
 
 /// A `c:dLbls`, every switch optional so an unset one inherits its parent.
@@ -471,6 +480,9 @@ pub struct ChartAxis {
     pub id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The text style `c:title` declares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_text: Option<ChartTextProperties>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

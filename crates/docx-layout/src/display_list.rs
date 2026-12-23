@@ -2963,6 +2963,8 @@ struct ChartAxisIn {
     #[serde(default)]
     minor_gridlines: bool,
     #[serde(default)]
+    crosses: Option<String>,
+    #[serde(default)]
     cross_between: Option<String>,
     #[serde(default)]
     number_format: Option<String>,
@@ -2970,6 +2972,8 @@ struct ChartAxisIn {
     position: Option<String>,
     #[serde(default)]
     title: Option<String>,
+    #[serde(default)]
+    title_text: Option<ChartTextIn>,
     #[serde(default)]
     hidden: bool,
     #[serde(default)]
@@ -12045,12 +12049,14 @@ fn plot_axis_from(axis: &ChartAxisIn) -> PlotAxis<'_> {
         tick_label_position: axis.tick_label_position.as_deref(),
         major_gridlines: axis.major_gridlines,
         minor_gridlines: axis.minor_gridlines,
+        crosses: axis.crosses.as_deref(),
         cross_between: axis.cross_between.as_deref(),
         number_format: axis.number_format.as_deref(),
         position: axis.position.as_deref(),
         title: axis.title.as_deref(),
         hidden: axis.hidden,
         text: plot_text_from(axis.text.as_ref()),
+        title_text: plot_text_from(axis.title_text.as_ref()),
         line: None,
         major_gridline: axis.major_gridline_line.as_ref().map(plot_line_from),
         minor_gridline: axis.minor_gridline_line.as_ref().map(plot_line_from),
@@ -12104,13 +12110,15 @@ fn plot_series_from<'a>(
     }
 }
 
-fn plot_marker_from(marker: Option<&Value>) -> Option<PlotMarker> {
+fn plot_marker_from(marker: Option<&Value>) -> Option<PlotMarker<'_>> {
     marker.map(|marker| PlotMarker {
         size: marker.get("size").and_then(Value::as_f64),
         symbol: marker
             .get("symbol")
             .and_then(Value::as_str)
             .and_then(PlotMarkerSymbol::from_name),
+        color: marker.get("color").and_then(Value::as_str),
+        ..PlotMarker::default()
     })
 }
 

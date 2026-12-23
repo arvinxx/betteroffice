@@ -21,6 +21,10 @@ const EMU_PER_PIXEL: f64 = 9525.0;
 const MAX_LINE_PX: f64 = 16.0;
 /// The width a series line is drawn at when its `c:spPr` declares none.
 const DEFAULT_SERIES_LINE_PX: f64 = 2.0;
+/// Paints a path that only strokes.
+const NO_FILL: &str = "#FFFFFF00";
+const MAJOR_GRIDLINE_PX: f64 = 0.5;
+const MINOR_GRIDLINE_PX: f64 = 0.25;
 pub const CHART_SERIES_COLORS: [&str; 8] = [
     "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E",
 ];
@@ -405,6 +409,8 @@ pub struct PlotAxis<'a> {
     pub major_gridline: Option<PlotLine<'a>>,
     /// `c:minorGridlines/c:spPr/a:ln`.
     pub minor_gridline: Option<PlotLine<'a>>,
+    /// `c:crosses`: `max` puts this axis at the far end of the one it crosses.
+    pub crosses: Option<&'a str>,
     /// `c:crossBetween`: `midCat` puts the points on the category ticks.
     pub cross_between: Option<&'a str>,
     pub number_format: Option<&'a str>,
@@ -413,6 +419,8 @@ pub struct PlotAxis<'a> {
     pub hidden: bool,
     /// `c:txPr` on this axis.
     pub text: PlotTextStyle<'a>,
+    /// The style of this axis' `c:title`; when empty the title takes `text`.
+    pub title_text: PlotTextStyle<'a>,
     /// `c:spPr/a:ln` on this axis.
     pub line: Option<PlotLine<'a>>,
 }
@@ -447,7 +455,7 @@ pub struct PlotSeries<'a> {
     pub color: Option<&'a str>,
     pub points: Vec<PlotPoint<'a>>,
     pub grouping: Option<&'a str>,
-    pub marker: Option<PlotMarker>,
+    pub marker: Option<PlotMarker<'a>>,
     /// `c:xVal` of a scatter or bubble series; empty means categorical x.
     pub x_values: &'a [f64],
     /// `c:bubbleSize` of a bubble series.
@@ -467,7 +475,7 @@ pub struct PlotPoint<'a> {
     pub index: Option<usize>,
     pub value: Option<f64>,
     pub color: Option<&'a str>,
-    pub marker: Option<PlotMarker>,
+    pub marker: Option<PlotMarker<'a>>,
     /// Literal label text, which wins over anything [`PlotDataLabels`] would
     /// compose.
     pub label: Option<&'a str>,
@@ -511,9 +519,15 @@ impl PlotDataLabels<'_> {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PlotMarker {
+pub struct PlotMarker<'a> {
     pub size: Option<f64>,
     pub symbol: Option<PlotMarkerSymbol>,
+    /// `c:spPr/a:solidFill`; absent paints the point's own colour.
+    pub color: Option<&'a str>,
+    /// `c:spPr/a:noFill`: only the outline is painted.
+    pub no_fill: bool,
+    /// `c:spPr/a:ln`; absent draws no outline.
+    pub line: Option<PlotLine<'a>>,
 }
 
 /// A `c:symbol`. An unset symbol keeps the square the geometry has always
@@ -716,12 +730,14 @@ fn plot_axis_from_model(axis: &super::model::ChartAxis) -> PlotAxis<'_> {
         minor_gridlines: axis.minor_gridlines,
         major_gridline: axis.major_gridline_line.as_ref().map(plot_line_from_model),
         minor_gridline: axis.minor_gridline_line.as_ref().map(plot_line_from_model),
+        crosses: axis.crosses.as_deref(),
         cross_between: axis.cross_between.as_deref(),
         number_format: axis.number_format.as_deref(),
         position: axis.position.as_deref(),
         title: axis.title.as_deref(),
         hidden: axis.hidden,
         text: plot_text_from_model(axis.text.as_ref()),
+        title_text: plot_text_from_model(axis.title_text.as_ref()),
         line: axis.line.as_ref().map(plot_line_from_model),
     }
 }
@@ -757,6 +773,7 @@ fn plot_series_from_model<'a>(
                     None => None,
                 },
                 color: Some(&point.color),
+                marker: point.marker.as_ref().map(plot_marker_from_model),
                 explosion: point.explosion,
                 labels,
                 ..PlotPoint::default()
@@ -781,11 +798,7 @@ fn plot_series_from_model<'a>(
         bubble_sizes: series.bubble_sizes.as_deref().unwrap_or_default(),
         smooth: series.smooth.unwrap_or(false),
         labels,
-        line: series.line.as_ref().map(|line| PlotLine {
-            none: line.none,
-            color: line.color.as_deref(),
-            width_emu: line.width_emu,
-        }),
+        line: series.line.as_ref().map(plot_line_from_model),
         value_format: cached,
     }
 }
@@ -973,8 +986,11 @@ fn merge_point_label<'a>(
     }
 }
 
-fn plot_marker_from_model(marker: &super::model::ChartMarker) -> PlotMarker {
+fn plot_marker_from_model(marker: &super::model::ChartMarker) -> PlotMarker<'_> {
     PlotMarker {
+        color: marker.color.as_deref(),
+        no_fill: marker.no_fill,
+        line: marker.line.as_ref().map(plot_line_from_model),
         size: marker.size,
         symbol: marker
             .symbol
@@ -1078,6 +1094,12 @@ pub fn plot_chart_into<S: PlotSink + ?Sized>(chart: &PlotChart<'_>, rect: PlotRe
             && family.category_axis.is_none_or(|axis| {
                 primary_category_axis.is_some_and(|primary| std::ptr::eq(axis, primary))
             });
+    }
+    for index in 1..families.len() {
+        let family = families[index];
+        families[index].gridlines_drawn = families[..index].iter().any(|earlier| {
+            matches!((earlier.axis, family.axis), (Some(a), Some(b)) if std::ptr::eq(a, b))
+        });
     }
     // Every family on the primary axes hangs its labels off the one plot, so
     // each side takes the widest band any of them needs.
@@ -1271,6 +1293,7 @@ fn plot_families<'a>(
                     .find(|axis| axis.kind != PlotAxisKind::Value),
                 secondary: false,
                 suppress_category_labels: false,
+                gridlines_drawn: false,
             })
             .into_iter()
             .collect();
@@ -1292,7 +1315,7 @@ fn plot_families<'a>(
                     chart.axis_titles
                 } else {
                     PlotAxisTitles {
-                        category: category_axis.and_then(|axis| axis.title),
+                        category: x_axis.or(category_axis).and_then(|axis| axis.title),
                         value: axis.and_then(|axis| axis.title),
                     }
                 },
@@ -1307,6 +1330,7 @@ fn plot_families<'a>(
                     _ => false,
                 },
                 suppress_category_labels: false,
+                gridlines_drawn: false,
             }
         })
         .collect()
@@ -1377,8 +1401,17 @@ fn axis_labels_far(
     match axis.and_then(|axis| axis.tick_label_position) {
         Some("low") => crossing.is_some_and(|axis| axis.reversed),
         Some("high") => !crossing.is_some_and(|axis| axis.reversed),
-        _ => default,
+        _ => axis_far(axis, crossing, default),
     }
+}
+
+/// Whether `axis` stands at the plot's top or right edge: its `c:crosses` puts
+/// it at the last value of the axis it crosses, or at the first of a reversed one.
+fn axis_far(axis: Option<&PlotAxis<'_>>, crossing: Option<&PlotAxis<'_>>, secondary: bool) -> bool {
+    secondary
+        || axis
+            .and_then(|axis| axis.crosses)
+            .is_some_and(|crosses| (crosses == "max") != crossing.is_some_and(|axis| axis.reversed))
 }
 
 fn category_baseline(
@@ -1472,9 +1505,9 @@ fn axis_bands<S: PlotSink + ?Sized>(
             + style.font.size_px * (1.0 + LABEL_LINE_EM * lines.saturating_sub(1) as f64)
     };
     let widest_value = values.iter().copied().fold(0.0, f64::max);
-    let titled = |title: Option<&str>| {
+    let titled = |title: Option<&str>, axis: Option<&PlotAxis<'_>>| {
         if title.is_some_and(|title| !title.is_empty()) {
-            AXIS_TITLE_EM * value_style.font.size_px
+            AXIS_TITLE_EM * family.title_text(axis).font.size_px
         } else {
             0.0
         }
@@ -1483,12 +1516,12 @@ fn axis_bands<S: PlotSink + ?Sized>(
         if family.secondary {
             0.0
         } else {
-            titled(family.axis_titles.value)
+            titled(family.axis_titles.value, family.axis)
         },
         if family.secondary {
             0.0
         } else {
-            titled(family.axis_titles.category)
+            titled(family.axis_titles.category, category_axis)
         },
     );
     let mut bands = if family.transposed() {
@@ -1528,7 +1561,7 @@ fn axis_bands<S: PlotSink + ?Sized>(
             axis_ticks(scale, family.x_axis.and_then(|axis| axis.major_unit))
                 .last()
                 .map_or(0.0, |value| {
-                    axis_text_width(&scale.format(*value, format), family.label(), ops) / 2.0
+                    axis_text_width(&scale.format(*value, format), &category_style, ops) / 2.0
                 })
         } else {
             0.0
@@ -1548,7 +1581,7 @@ fn axis_bands<S: PlotSink + ?Sized>(
             right: PLOT_INSET + x_overhang,
             bottom: category_title
                 + if scatter_x_labels {
-                    hung(family.label(), 1)
+                    hung(&category_style, 1)
                 } else if categories.is_empty() {
                     empty.bottom
                 } else {
@@ -1736,6 +1769,8 @@ struct PlotFamily<'a> {
     secondary: bool,
     /// The primary category axis governs labels for this secondary family.
     suppress_category_labels: bool,
+    /// An earlier family already drew the gridlines of this one's axes.
+    gridlines_drawn: bool,
 }
 
 impl<'a> PlotFamily<'a> {
@@ -1750,9 +1785,26 @@ impl<'a> PlotFamily<'a> {
             .resolve(CHART_LABEL_SIZE_PX, 400)
     }
 
+    /// The axis along the categories, or along x in a scatter or bubble group.
+    fn horizontal_axis(&self) -> Option<&'a PlotAxis<'a>> {
+        self.x_axis.or(self.category_axis)
+    }
+
+    fn axis_text(&self, axis: Option<&PlotAxis<'a>>) -> ResolvedText {
+        self.scoped(axis.map(|axis| axis.text).unwrap_or_default())
+    }
+
     /// The style the category axis gives its own tick labels.
     fn category_text(&self) -> ResolvedText {
-        self.scoped(self.category_axis.map(|axis| axis.text).unwrap_or_default())
+        self.axis_text(self.horizontal_axis())
+    }
+
+    /// The style of `axis`' title: its own, else that of the tick labels.
+    fn title_text(&self, axis: Option<&PlotAxis<'a>>) -> ResolvedText {
+        match axis.map(|axis| axis.title_text) {
+            Some(style) if style != PlotTextStyle::default() => self.scoped(style),
+            _ => self.axis_text(axis),
+        }
     }
 
     fn grouping(&self) -> &'a str {
@@ -1992,6 +2044,32 @@ impl<'a> SeriesView<'a> {
             .clamp(2.0, 72.0)
             * 4.0
             / 3.0
+    }
+
+    /// How the marker at `index` is painted: the fill, then the outline.
+    fn marker_paint(&self, index: usize, series_index: usize) -> (String, Option<PlotStroke>) {
+        let marker = self
+            .point(index)
+            .and_then(|point| point.marker)
+            .or(self.series.marker)
+            .unwrap_or_default();
+        let color = marker
+            .color
+            .map(hex)
+            .unwrap_or_else(|| self.point_color(index, series_index));
+        let stroke = marker
+            .line
+            .filter(|line| !line.none)
+            .map(|line| PlotStroke {
+                color: line.color.map(hex).unwrap_or_else(|| color.clone()),
+                width: axis_line_width(line.width_emu),
+            });
+        let fill = if marker.no_fill {
+            NO_FILL.to_owned()
+        } else {
+            color
+        };
+        (fill, stroke)
     }
 
     /// The symbol to draw at `index`, or `None` for a point that draws none.
@@ -3178,6 +3256,21 @@ fn draws_no_line(line: Option<PlotLine<'_>>) -> bool {
     line.is_some_and(|line| line.none)
 }
 
+/// The colour and width of a gridline, `default_px` wide unless its `c:spPr`
+/// says otherwise.
+fn gridline_stroke(line: Option<PlotLine<'_>>, default_px: f64) -> (String, f64) {
+    let width = line
+        .and_then(|line| line.width_emu)
+        .filter(|emu| emu.is_finite())
+        .map_or(default_px, |emu| {
+            (emu / EMU_PER_PIXEL).clamp(MINOR_GRIDLINE_PX, MAX_LINE_PX)
+        });
+    let color = line
+        .and_then(|line| line.color)
+        .map_or_else(|| CHART_GRID_COLOR.to_owned(), hex);
+    (color, width)
+}
+
 /// Half-length of a tick mark drawn for `mark`, and whether it crosses.
 fn tick_extents(mark: Option<&str>) -> Option<(f64, f64)> {
     match mark? {
@@ -3188,9 +3281,12 @@ fn tick_extents(mark: Option<&str>) -> Option<(f64, f64)> {
     }
 }
 
-/// The stroke of an axis' own edge line, or `None` when its `c:spPr/a:ln` is
-/// `a:noFill`. An axis that declares no outline keeps the chart default.
+/// The stroke of an axis' own edge line, or `None` when the axis is deleted or
+/// its `c:spPr/a:ln` is `a:noFill`. An axis that declares no outline keeps the chart default.
 fn axis_stroke<'a>(axis: Option<&'a PlotAxis<'a>>) -> Option<(&'a str, f64)> {
+    if axis.is_some_and(|axis| axis.hidden) {
+        return None;
+    }
     match axis.and_then(|axis| axis.line) {
         Some(line) if line.none => None,
         Some(line) => Some((
@@ -3231,23 +3327,22 @@ fn emit_axes<S: PlotSink + ?Sized>(
     family: PlotFamily<'_>,
     plot: PlotArea,
 ) {
+    emit_x_gridlines(ops, family, plot);
     let transposed = family.transposed();
     let scale = value_scale(family);
     let axis = family.axis;
     let hidden = axis.is_some_and(|axis| axis.hidden);
     let labels_hidden = axis_labels_hidden(axis);
-    let labels_far = axis_labels_far(
-        axis,
-        family.x_axis.or(family.category_axis),
-        family.secondary,
-    );
-    let major_grid =
-        axis.is_none_or(|axis| axis.major_gridlines && !draws_no_line(axis.major_gridline));
-    let minor_grid =
-        axis.is_some_and(|axis| axis.minor_gridlines && !draws_no_line(axis.minor_gridline));
+    let labels_far = axis_labels_far(axis, family.horizontal_axis(), family.secondary);
+    let major_grid = !family.gridlines_drawn
+        && axis.is_none_or(|axis| axis.major_gridlines && !draws_no_line(axis.major_gridline));
+    let minor_grid = !family.gridlines_drawn
+        && axis.is_some_and(|axis| axis.minor_gridlines && !draws_no_line(axis.minor_gridline));
     let number_format = axis.and_then(|axis| axis.number_format);
     let tick_style = &family.scoped(axis.map(|axis| axis.text).unwrap_or_default());
-    let (edge, outward) = match (transposed, family.secondary) {
+    let crossing = family.horizontal_axis();
+    let far = axis_far(axis, crossing, family.secondary);
+    let (edge, outward) = match (transposed, far) {
         (true, false) => (plot.y + plot.h, 1.0),
         (true, true) => (plot.y, -1.0),
         (false, false) => (plot.x, -1.0),
@@ -3255,16 +3350,20 @@ fn emit_axes<S: PlotSink + ?Sized>(
     };
 
     if let Some(minor_unit) = axis.and_then(|axis| axis.minor_unit).filter(|_| minor_grid) {
+        let stroke = gridline_stroke(axis.and_then(|axis| axis.minor_gridline), MINOR_GRIDLINE_PX);
         for value in axis_ticks(scale, Some(minor_unit)) {
             push_value_gridline(
                 ops,
                 plot,
                 transposed,
                 scale.tick(plot, transposed, value),
-                0.25,
+                &stroke,
             );
         }
     }
+    let major_stroke =
+        gridline_stroke(axis.and_then(|axis| axis.major_gridline), MAJOR_GRIDLINE_PX);
+    let tick_stroke = axis_stroke(axis);
     let mut widest: f64 = 0.0;
     for value in axis_ticks(scale, axis.and_then(|axis| axis.major_unit))
         .into_iter()
@@ -3275,7 +3374,7 @@ fn emit_axes<S: PlotSink + ?Sized>(
         }
         let at = scale.tick(plot, transposed, value);
         if major_grid {
-            push_value_gridline(ops, plot, transposed, at, 0.5);
+            push_value_gridline(ops, plot, transposed, at, &major_stroke);
         }
         if hidden {
             continue;
@@ -3283,7 +3382,9 @@ fn emit_axes<S: PlotSink + ?Sized>(
         if !labels_hidden {
             let text = scale.format(value, number_format);
             let width = axis_text_width(&text, tick_style, ops);
-            widest = widest.max(width);
+            if !labels_far {
+                widest = widest.max(width);
+            }
             if transposed {
                 let baseline = if labels_far {
                     plot.y - label_gap(tick_style) - 0.25 * tick_style.font.size_px
@@ -3320,62 +3421,69 @@ fn emit_axes<S: PlotSink + ?Sized>(
                 );
             }
         }
-        if let Some((outer, inner)) = tick_extents(axis.and_then(|axis| axis.major_tick_mark)) {
+        if let Some((outer, inner)) = tick_extents(axis.and_then(|axis| axis.major_tick_mark))
+            && let Some((color, width)) = tick_stroke
+        {
             let (near, far) = (edge + outward * outer, edge - outward * inner);
             if transposed {
-                push_line(ops, at, near, at, far, CHART_AXIS_COLOR, 1.0);
+                push_line(ops, at, near, at, far, color, width);
             } else {
-                push_line(ops, near, at, far, at, CHART_AXIS_COLOR, 1.0);
+                push_line(ops, near, at, far, at, color, width);
             }
         }
     }
+    let mut push_edge = |axis, vertical: bool, far: bool| {
+        let Some((color, width)) = axis_stroke(axis) else {
+            return;
+        };
+        let (left, top) = (plot.x, plot.y);
+        let (right, bottom) = (plot.x + plot.w, plot.y + plot.h);
+        let (x1, y1, x2, y2) = match (vertical, far) {
+            (true, false) => (left, top, left, bottom),
+            (true, true) => (right, top, right, bottom),
+            (false, false) => (left, bottom, right, bottom),
+            (false, true) => (left, top, right, top),
+        };
+        push_line(ops, x1, y1, x2, y2, color, width);
+    };
     if family.secondary {
-        if let Some((color, width)) = axis_stroke(axis) {
-            if transposed {
-                push_line(ops, plot.x, plot.y, plot.x + plot.w, plot.y, color, width);
-            } else {
-                push_line(
-                    ops,
-                    plot.x + plot.w,
-                    plot.y,
-                    plot.x + plot.w,
-                    plot.y + plot.h,
-                    color,
-                    width,
-                );
-            }
-        }
+        push_edge(axis, !transposed, true);
         return;
     }
-    let (left, bottom) = if transposed {
-        (axis_stroke(family.category_axis), axis_stroke(axis))
+    let crossing_far = axis_far(crossing, axis, false);
+    if transposed {
+        push_edge(crossing, true, crossing_far);
+        push_edge(axis, false, far);
     } else {
-        (axis_stroke(axis), axis_stroke(family.category_axis))
-    };
-    if let Some((color, width)) = left {
-        push_line(ops, plot.x, plot.y, plot.x, plot.y + plot.h, color, width);
-    }
-    if let Some((color, width)) = bottom {
-        push_line(
-            ops,
-            plot.x,
-            plot.y + plot.h,
-            plot.x + plot.w,
-            plot.y + plot.h,
-            color,
-            width,
-        );
+        push_edge(axis, true, far);
+        push_edge(crossing, false, crossing_far);
     }
     let category_style = family.category_text();
     let below_labels = if transposed {
         (!axis_labels_hidden(axis) && !axis_labels_far(axis, family.category_axis, false))
             .then_some(tick_style)
     } else {
-        let category_axis = family.x_axis.or(family.category_axis);
-        (!axis_labels_hidden(category_axis) && !axis_labels_far(category_axis, axis, false))
+        (!axis_labels_hidden(crossing) && !axis_labels_far(crossing, axis, false))
             .then_some(&category_style)
     };
-    let below = below_plot(plot, below_labels, tick_style);
+    let value_title_style = &family.title_text(axis);
+    let category_title_style = &family.title_text(crossing);
+    let below = below_plot(
+        plot,
+        below_labels,
+        if transposed {
+            value_title_style
+        } else {
+            category_title_style
+        },
+    );
+    let below_align = |below| {
+        if below {
+            TextAnchor::Center
+        } else {
+            TextAnchor::Start
+        }
+    };
     let (value_title, category_title) = if transposed {
         (below, left_of_plot(plot))
     } else {
@@ -3383,13 +3491,14 @@ fn emit_axes<S: PlotSink + ?Sized>(
     };
     if let Some(title) = family.axis_titles.value.filter(|title| !title.is_empty()) {
         if transposed || !ops.sink.turns_text() {
-            push_text(
+            push_text_aligned(
                 ops,
                 title,
                 value_title.0,
                 value_title.1,
                 value_title.2,
-                tick_style,
+                value_title_style,
+                below_align(transposed),
             );
         } else {
             // PowerPoint stands a value-axis title on its side, centred on the
@@ -3401,11 +3510,11 @@ fn emit_axes<S: PlotSink + ?Sized>(
                 plot.x
                     - label_gap(tick_style)
                     - widest
-                    - AXIS_TITLE_EM / 2.0 * tick_style.font.size_px
+                    - AXIS_TITLE_EM / 2.0 * value_title_style.font.size_px
                     - plot.h / 2.0,
-                plot.y + plot.h / 2.0 + tick_style.font.size_px * 0.34,
+                plot.y + plot.h / 2.0 + value_title_style.font.size_px * 0.34,
                 plot.h,
-                tick_style,
+                value_title_style,
                 TextAnchor::Center,
                 -90.0,
             );
@@ -3416,13 +3525,14 @@ fn emit_axes<S: PlotSink + ?Sized>(
         .category
         .filter(|title| !title.is_empty())
     {
-        push_text(
+        push_text_aligned(
             ops,
             title,
             category_title.0,
             category_title.1,
             category_title.2,
-            tick_style,
+            category_title_style,
+            below_align(!transposed),
         );
     }
 }
@@ -3456,30 +3566,15 @@ fn push_value_gridline<S: PlotSink + ?Sized>(
     plot: PlotArea,
     transposed: bool,
     at: f64,
-    width: f64,
+    (color, width): &(String, f64),
 ) {
     if transposed {
-        push_line(
-            ops,
-            at,
-            plot.y,
-            at,
-            plot.y + plot.h,
-            CHART_GRID_COLOR,
-            width,
-        );
+        push_line(ops, at, plot.y, at, plot.y + plot.h, color, *width);
     } else {
-        push_line(
-            ops,
-            plot.x,
-            at,
-            plot.x + plot.w,
-            at,
-            CHART_GRID_COLOR,
-            width,
-        );
+        push_line(ops, plot.x, at, plot.x + plot.w, at, color, *width);
     }
 }
+
 /// What a point's data label reads, composing the `c:dLbls` fields the series
 /// switched on. A literal `c:dLbl` text, or a host-injected label, wins whole.
 fn point_label(
@@ -3807,7 +3902,7 @@ fn push_marker_label<S: PlotSink + ?Sized>(
         Some("t") => (centred, y - reach - font_px * 0.25, TextAnchor::Center),
         Some("b") => (centred, y + reach + font_px * 0.75, TextAnchor::Center),
         Some("ctr") => (centred, middle, TextAnchor::Center),
-        Some("l") => (x - reach - MARKER_LABEL_WIDTH, middle, TextAnchor::Center),
+        Some("l") => (x - reach - MARKER_LABEL_WIDTH, middle, TextAnchor::End),
         _ => (x + reach, middle, TextAnchor::Start),
     };
     push_point_label(
@@ -4265,24 +4360,27 @@ fn emit_line<S: PlotSink + ?Sized>(
     emit_category_labels(ops, family, plot, cat_count);
     let spans = &mut Vec::with_capacity(family.series.len());
     for (ser_idx, series) in family.series.iter().enumerate() {
-        let color = series_color(Some(series.series), ser_idx);
-        let width = series_line_width(series.series);
+        if ops.exhausted() {
+            return;
+        }
         let markers = family.group.and_then(|group| group.markers) != Some(false);
-        let mut prev: Option<(f64, f64)> = None;
+        let mut points = Vec::with_capacity(cat_count);
         for i in 0..cat_count {
-            if ops.exhausted() {
-                return;
-            }
             let value = if stacking == Stacking::None {
                 series.value(i)
             } else {
                 stacked_spans(family, i, spans);
                 spans.get(ser_idx).map_or(0.0, |(_, end)| *end)
             };
-            let x = line_x(family, plot, i, cat_count);
-            let y = scale.y(plot, value);
-            if let (Some(width), Some((prev_x, prev_y))) = (width, prev) {
-                push_line(ops, prev_x, prev_y, x, y, &color, width);
+            points.push(Some((
+                line_x(family, plot, i, cat_count),
+                scale.y(plot, value),
+            )));
+        }
+        push_series_line(ops, plot, series.series, ser_idx, &points);
+        for (i, (x, y)) in points.into_iter().flatten().enumerate() {
+            if ops.exhausted() {
+                return;
             }
             if markers {
                 push_marker(
@@ -4291,7 +4389,7 @@ fn emit_line<S: PlotSink + ?Sized>(
                     x,
                     y,
                     series.marker_size(i),
-                    &series.point_color(i, ser_idx),
+                    series.marker_paint(i, ser_idx),
                 );
             }
             let visible = markers && series.marker_symbol(i, ser_idx).is_some();
@@ -4305,7 +4403,6 @@ fn emit_line<S: PlotSink + ?Sized>(
                 if visible { series.marker_size(i) } else { 0.0 },
                 category_total(family, i),
             );
-            prev = Some((x, y));
         }
     }
 }
@@ -4382,6 +4479,95 @@ fn emit_area<S: PlotSink + ?Sized>(
                 48.0,
                 category_total(family, i),
                 TextAnchor::Start,
+            );
+        }
+    }
+}
+
+/// Joins a series' points with its own line, which breaks at every gap.
+fn push_series_line<S: PlotSink + ?Sized>(
+    ops: &mut Emitter<'_, S>,
+    plot: PlotArea,
+    series: &PlotSeries<'_>,
+    series_index: usize,
+    points: &[Option<(f64, f64)>],
+) {
+    let Some(width) = series_line_width(series) else {
+        return;
+    };
+    let color = series
+        .line
+        .and_then(|line| line.color)
+        .map_or_else(|| series_color(Some(series), series_index), hex);
+    for run in points.split(Option::is_none) {
+        let run: Vec<(f64, f64)> = run.iter().flatten().copied().collect();
+        if series.smooth && run.len() > 2 {
+            push_smooth_line(ops, plot, &run, &color, width);
+            continue;
+        }
+        for pair in run.windows(2) {
+            if ops.exhausted() {
+                return;
+            }
+            push_line(
+                ops, pair[0].0, pair[0].1, pair[1].0, pair[1].1, &color, width,
+            );
+        }
+    }
+}
+
+/// `c:smooth`: a cubic through every point, each control point lying along the
+/// chord of its neighbours at a sixth of it, or half the segment if shorter.
+fn push_smooth_line<S: PlotSink + ?Sized>(
+    ops: &mut Emitter<'_, S>,
+    plot: PlotArea,
+    points: &[(f64, f64)],
+    color: &str,
+    width: f64,
+) {
+    let distance = |a: (f64, f64), b: (f64, f64)| fmath::hypot(b.0 - a.0, b.1 - a.1);
+    let last = points.len() - 1;
+    let mut commands = Vec::new();
+    for index in 0..last {
+        let (from, to) = (points[index], points[index + 1]);
+        let (before, after) = (
+            points[index.saturating_sub(1)],
+            points[(index + 2).min(last)],
+        );
+        let half = distance(from, to) / 2.0;
+        let reach = |chord: f64| {
+            if chord > 0.0 {
+                (half / chord).min(1.0 / 6.0)
+            } else {
+                0.0
+            }
+        };
+        let (leave, arrive) = (reach(distance(before, to)), reach(distance(from, after)));
+        if commands.is_empty() {
+            commands.push(GeometryPathCommand::Move {
+                x: from.0,
+                y: from.1,
+            });
+        }
+        commands.push(GeometryPathCommand::Cubic {
+            cp1x: from.0 + (to.0 - before.0) * leave,
+            cp1y: from.1 + (to.1 - before.1) * leave,
+            cp2x: to.0 - (after.0 - from.0) * arrive,
+            cp2y: to.1 - (after.1 - from.1) * arrive,
+            x: to.0,
+            y: to.1,
+        });
+        if commands.len() > MAX_PLOT_POLYGON_POINTS || index + 1 == last {
+            let stroke = PlotStroke {
+                color: color.to_owned(),
+                width,
+            };
+            push_path(
+                ops,
+                plot,
+                std::mem::take(&mut commands),
+                NO_FILL,
+                Some(stroke),
             );
         }
     }
@@ -4487,6 +4673,42 @@ fn scatter_x_scale(family: PlotFamily<'_>, plot: PlotArea) -> ValueScale {
     }
 }
 
+fn plots_xy_points(family: PlotFamily<'_>) -> bool {
+    family.series.iter().any(|series| {
+        (0..series.series.x_values.len().min(MAX_PLOT_DATA_SCAN))
+            .any(|index| series.xy_value(index).is_some())
+    })
+}
+
+/// The gridlines a scatter or bubble group's x axis declares.
+fn emit_x_gridlines<S: PlotSink + ?Sized>(
+    ops: &mut Emitter<'_, S>,
+    family: PlotFamily<'_>,
+    plot: PlotArea,
+) {
+    let Some(axis) = family.x_axis.filter(|_| !family.gridlines_drawn) else {
+        return;
+    };
+    let minor = axis.minor_gridlines && !draws_no_line(axis.minor_gridline);
+    let major = axis.major_gridlines && !draws_no_line(axis.major_gridline);
+    if !(minor || major) || !plots_xy_points(family) {
+        return;
+    }
+    let scale = scatter_x_scale(family, plot);
+    if let Some(unit) = axis.minor_unit.filter(|_| minor) {
+        let stroke = gridline_stroke(axis.minor_gridline, MINOR_GRIDLINE_PX);
+        for value in axis_ticks(scale, Some(unit)) {
+            push_value_gridline(ops, plot, true, scale.x(plot, value), &stroke);
+        }
+    }
+    if major {
+        let stroke = gridline_stroke(axis.major_gridline, MAJOR_GRIDLINE_PX);
+        for value in axis_ticks(scale, axis.major_unit) {
+            push_value_gridline(ops, plot, true, scale.x(plot, value), &stroke);
+        }
+    }
+}
+
 /// Ticks along the x value axis.
 fn emit_scatter_x_labels<S: PlotSink + ?Sized>(
     ops: &mut Emitter<'_, S>,
@@ -4494,33 +4716,44 @@ fn emit_scatter_x_labels<S: PlotSink + ?Sized>(
     plot: PlotArea,
     scale: ValueScale,
 ) {
-    if axis_labels_hidden(family.x_axis) {
+    let axis = family.x_axis;
+    let labelled = !axis_labels_hidden(axis);
+    let mark = tick_extents(axis.and_then(|axis| axis.major_tick_mark)).zip(axis_stroke(axis));
+    if (!labelled && mark.is_none()) || !plots_xy_points(family) {
         return;
     }
-    if !family.series.iter().any(|series| {
-        (0..series.series.x_values.len().min(MAX_PLOT_DATA_SCAN))
-            .any(|index| series.xy_value(index).is_some())
-    }) {
-        return;
-    }
+    let style = &family.category_text();
     let format = family.x_axis.and_then(|axis| axis.number_format);
     for value in axis_ticks(scale, family.x_axis.and_then(|axis| axis.major_unit)) {
         if ops.exhausted() {
             return;
         }
+        let at = scale.x(plot, value);
+        if let Some(((outer, inner), (color, width))) = mark {
+            let (edge, outward) = if axis_far(axis, family.axis, false) {
+                (plot.y, -1.0)
+            } else {
+                (plot.y + plot.h, 1.0)
+            };
+            let (near, end) = (edge + outward * outer, edge - outward * inner);
+            push_line(ops, at, near, at, end, color, width);
+        }
+        if !labelled {
+            continue;
+        }
         let text = scale.format(value, format);
-        let width = axis_text_width(&text, family.label(), ops);
+        let width = axis_text_width(&text, style, ops);
         push_text_aligned(
             ops,
             &text,
-            scale.x(plot, value) - width,
+            at - width,
             if axis_labels_far(family.x_axis, family.axis, false) {
-                plot.y - label_gap(family.label()) - 0.25 * family.label().font.size_px
+                plot.y - label_gap(style) - 0.25 * style.font.size_px
             } else {
-                baseline_below(plot.y + plot.h, family.label())
+                baseline_below(plot.y + plot.h, style)
             },
             width * 2.0,
-            family.label(),
+            style,
             TextAnchor::Center,
         );
     }
@@ -4551,22 +4784,26 @@ fn emit_scatter<S: PlotSink + ?Sized>(
     emit_scatter_x_labels(ops, family, plot, x_scale);
     let (lines, markers) = scatter_parts(family.group.and_then(|group| group.scatter_style));
     for (ser_idx, series) in family.series.iter().enumerate() {
-        let color = series_color(Some(series.series), ser_idx);
-        let width = series_line_width(series.series);
-        let mut prev: Option<(f64, f64)> = None;
-        for i in 0..series.length().min(MAX_PLOT_DATA_SCAN) {
+        if ops.exhausted() {
+            return;
+        }
+        let points: Vec<Option<(f64, f64)>> = (0..series.length().min(MAX_PLOT_DATA_SCAN))
+            .map(|index| {
+                series
+                    .xy_value(index)
+                    .map(|(x, y)| (x_scale.x(plot, x), y_scale.y(plot, y)))
+            })
+            .collect();
+        if lines {
+            push_series_line(ops, plot, series.series, ser_idx, &points);
+        }
+        for (i, point) in points.into_iter().enumerate() {
             if ops.exhausted() {
                 return;
             }
-            let Some((x_value, y_value)) = series.xy_value(i) else {
-                prev = None;
+            let Some((x, y)) = point else {
                 continue;
             };
-            let x = x_scale.x(plot, x_value);
-            let y = y_scale.y(plot, y_value);
-            if lines && let (Some(width), Some((prev_x, prev_y))) = (width, prev) {
-                push_line(ops, prev_x, prev_y, x, y, &color, width);
-            }
             if markers {
                 push_marker(
                     ops,
@@ -4574,7 +4811,7 @@ fn emit_scatter<S: PlotSink + ?Sized>(
                     x,
                     y,
                     series.marker_size(i),
-                    &series.point_color(i, ser_idx),
+                    series.marker_paint(i, ser_idx),
                 );
             }
             let visible = markers && series.marker_symbol(i, ser_idx).is_some();
@@ -4588,7 +4825,6 @@ fn emit_scatter<S: PlotSink + ?Sized>(
                 if visible { series.marker_size(i) } else { 0.0 },
                 category_total(family, i),
             );
-            prev = Some((x, y));
         }
     }
 }
@@ -4701,13 +4937,17 @@ fn emit_radar<S: PlotSink + ?Sized>(
     let rings = !family
         .axis
         .is_some_and(|axis| draws_no_line(axis.major_gridline));
+    let (ring_color, ring_width) = gridline_stroke(
+        family.axis.and_then(|axis| axis.major_gridline),
+        MAJOR_GRIDLINE_PX,
+    );
     for value in axis_ticks(scale, family.axis.and_then(|axis| axis.major_unit)) {
         if !rings || ops.exhausted() || scale.ratio(value) <= 0.0 {
             continue;
         }
         let ring: Vec<(f64, f64)> = (0..spokes).map(|index| at(index, value)).collect();
         for (from, to) in ring_edges(&ring) {
-            push_line(ops, from.0, from.1, to.0, to.1, CHART_GRID_COLOR, 0.5);
+            push_line(ops, from.0, from.1, to.0, to.1, &ring_color, ring_width);
         }
     }
     for index in 0..spokes {
@@ -4767,7 +5007,7 @@ fn emit_radar<S: PlotSink + ?Sized>(
                     *x,
                     *y,
                     series.marker_size(index),
-                    &series.point_color(index, ser_idx),
+                    series.marker_paint(index, ser_idx),
                 );
             }
             push_point_label(
@@ -5070,7 +5310,7 @@ fn marker_path(symbol: PlotMarkerSymbol, cx: f64, cy: f64, size: f64) -> Vec<Geo
         PlotMarkerSymbol::Dot => circle_path(cx, cy, half * 0.5),
         PlotMarkerSymbol::Diamond => polygon_path(cx, cy, half, 4, -std::f64::consts::FRAC_PI_2),
         PlotMarkerSymbol::Triangle => polygon_path(cx, cy, half, 3, -std::f64::consts::FRAC_PI_2),
-        PlotMarkerSymbol::Square => polygon_path(cx, cy, half, 4, std::f64::consts::FRAC_PI_4),
+        PlotMarkerSymbol::Square => bar(half, half),
         PlotMarkerSymbol::Star => star_path(cx, cy, half),
         PlotMarkerSymbol::Plus => cross_path(cx, cy, half, 0.0),
         PlotMarkerSymbol::X => cross_path(cx, cy, half, std::f64::consts::FRAC_PI_4),
@@ -5139,13 +5379,13 @@ fn push_marker<S: PlotSink + ?Sized>(
     x: f64,
     y: f64,
     size: f64,
-    color: &str,
+    (fill, stroke): (String, Option<PlotStroke>),
 ) {
     let Some(symbol) = symbol else {
         return;
     };
-    if symbol == PlotMarkerSymbol::Square {
-        push_rect(ops, x - size / 2.0, y - size / 2.0, size, size, color);
+    if symbol == PlotMarkerSymbol::Square && stroke.is_none() {
+        push_rect(ops, x - size / 2.0, y - size / 2.0, size, size, &fill);
         return;
     }
     ops.push(PlotOp::Path {
@@ -5154,8 +5394,8 @@ fn push_marker<S: PlotSink + ?Sized>(
         w: size,
         h: size,
         commands: marker_path(symbol, x, y, size),
-        fill: color.to_owned(),
-        stroke: None,
+        fill,
+        stroke,
     });
 }
 
@@ -5381,6 +5621,26 @@ fn emit_legend<S: PlotSink + ?Sized>(
     }
 }
 
+/// The colour of a series' legend key: its line's, or its markers' where a
+/// scatter or line series draws no line.
+fn legend_color(chart: &PlotChart<'_>, series: &PlotSeries<'_>, index: usize) -> String {
+    let family = chart
+        .plot_groups
+        .iter()
+        .find(|group| group.series.iter().any(|own| std::ptr::eq(own, series)));
+    let chart_type = family
+        .and_then(|group| group.chart_type)
+        .unwrap_or(chart.chart_type);
+    let style = family.and_then(|group| group.scatter_style);
+    let lineless =
+        series_line_width(series).is_none() || (chart_type == "scatter" && !scatter_parts(style).0);
+    series
+        .marker
+        .and_then(|marker| marker.color)
+        .filter(|_| lineless && matches!(chart_type, "line" | "scatter"))
+        .map_or_else(|| series_color(Some(series), index), hex)
+}
+
 fn legend_entries(chart: &PlotChart<'_>, budget: &mut ScanBudget) -> Vec<(String, String)> {
     let series: Vec<&PlotSeries<'_>> = if chart.plot_groups.is_empty() {
         chart.series.iter().take(MAX_LEGEND_ENTRIES).collect()
@@ -5439,7 +5699,7 @@ fn legend_entries(chart: &PlotChart<'_>, budget: &mut ScanBudget) -> Vec<(String
                         .name
                         .map(str::to_owned)
                         .unwrap_or_else(|| format!("Series {}", i + 1)),
-                    series_color(Some(series), i),
+                    legend_color(chart, series, i),
                 )
             })
             .collect()
@@ -6212,6 +6472,7 @@ mod tests {
             category_axis: None,
             secondary: false,
             suppress_category_labels: false,
+            gridlines_drawn: false,
         }
     }
 
@@ -6487,12 +6748,14 @@ mod tests {
         series.marker = Some(PlotMarker {
             size: Some(9.0),
             symbol: None,
+            ..PlotMarker::default()
         });
         series.points = vec![PlotPoint {
             index: Some(0),
             marker: Some(PlotMarker {
                 size: None,
                 symbol: None,
+                ..PlotMarker::default()
             }),
             ..PlotPoint::default()
         }];
@@ -6503,6 +6766,7 @@ mod tests {
             series.marker = Some(PlotMarker {
                 size: Some(points),
                 symbol: None,
+                ..PlotMarker::default()
             });
             let view = SeriesView::new(&series, &mut ScanBudget::new());
             assert_eq!(view.marker_size(1), pixels, "{points} pt clamps to 2..72");
@@ -6517,6 +6781,7 @@ mod tests {
             labelled.marker = Some(PlotMarker {
                 size: Some(size),
                 symbol: None,
+                ..PlotMarker::default()
             });
             labelled.labels = Some(PlotDataLabels {
                 show_value: true,
@@ -6620,7 +6885,7 @@ mod tests {
 
     #[test]
     fn the_label_budget_is_chart_wide_rather_than_per_series() {
-        let values = vec![1.0; MAX_PLOT_OPS / 2 + 1];
+        let values = vec![1.0; MAX_PLOT_OPS / 4 + 1];
         let wide = Source {
             categories: Vec::new(),
             values,
@@ -6830,6 +7095,7 @@ mod tests {
                                 index: Some(index),
                                 explosion: None,
                                 color: "#010203".to_owned(),
+                                marker: None,
                             })
                             .collect(),
                     ),
@@ -8678,6 +8944,7 @@ mod tests {
             marked.marker = Some(PlotMarker {
                 size: Some(8.0),
                 symbol: Some(symbol),
+                ..PlotMarker::default()
             });
             let chart = grouped("line", group("line", vec![marked]));
             let ops = plot_chart(&chart, rect());
@@ -8687,6 +8954,7 @@ mod tests {
         square.marker = Some(PlotMarker {
             size: Some(8.0),
             symbol: Some(PlotMarkerSymbol::Square),
+            ..PlotMarker::default()
         });
         assert_eq!(
             paths(&plot_chart(
@@ -8700,6 +8968,7 @@ mod tests {
         none.marker = Some(PlotMarker {
             size: Some(8.0),
             symbol: Some(PlotMarkerSymbol::None),
+            ..PlotMarker::default()
         });
         let bare = plot_chart(&grouped("line", group("line", vec![none])), rect());
         assert!(
@@ -8707,6 +8976,142 @@ mod tests {
             "a none symbol draws nothing: {:?}",
             bars(&bare)
         );
+    }
+
+    #[test]
+    fn a_marker_is_painted_from_its_own_properties() {
+        let data = source(&[1.0, 2.0]);
+        let mut marked = series("North", &data);
+        marked.color = Some("#111111");
+        marked.marker = Some(PlotMarker {
+            color: Some("#222222"),
+            line: Some(PlotLine {
+                color: Some("#333333"),
+                width_emu: Some(19050.0),
+                ..PlotLine::default()
+            }),
+            ..PlotMarker::default()
+        });
+        marked.points = vec![PlotPoint {
+            index: Some(1),
+            marker: Some(PlotMarker {
+                no_fill: true,
+                line: Some(PlotLine::default()),
+                ..PlotMarker::default()
+            }),
+            ..PlotPoint::default()
+        }];
+        let view = SeriesView::new(&marked, &mut ScanBudget::new());
+        let stroke = |color: &str, width| {
+            Some(PlotStroke {
+                color: color.to_owned(),
+                width,
+            })
+        };
+        assert_eq!(
+            view.marker_paint(0, 0),
+            ("#222222".to_owned(), stroke("#333333", 2.0))
+        );
+        assert_eq!(
+            view.marker_paint(1, 0),
+            (NO_FILL.to_owned(), stroke("#111111", 1.0))
+        );
+    }
+
+    #[test]
+    fn a_series_line_runs_under_its_markers_and_a_smooth_one_is_a_cubic() {
+        let data = Source {
+            categories: ["a", "b", "c", "d"].map(str::to_owned).to_vec(),
+            values: vec![2.0, 6.0, 1.0, 4.0],
+        };
+        let drawn = |smooth| {
+            let mut north = series("North", &data);
+            north.smooth = smooth;
+            north.line = Some(PlotLine {
+                color: Some("#ABCDEF"),
+                ..PlotLine::default()
+            });
+            north.marker = Some(PlotMarker {
+                color: Some("#222222"),
+                symbol: Some(PlotMarkerSymbol::Circle),
+                ..PlotMarker::default()
+            });
+            plot_chart(&grouped("line", group("line", vec![north])), rect())
+        };
+        let marker_at = |ops: &[PlotOp]| {
+            ops.iter()
+                .position(|op| matches!(op, PlotOp::Path { fill, .. } if fill == "#222222"))
+                .expect("a marker")
+        };
+
+        let straight = drawn(false);
+        let last = straight
+            .iter()
+            .rposition(|op| matches!(op, PlotOp::Line { color, .. } if color == "#ABCDEF"))
+            .expect("a segment");
+        assert!(last < marker_at(&straight));
+
+        let smooth = drawn(true);
+        assert!(
+            !smooth
+                .iter()
+                .any(|op| matches!(op, PlotOp::Line { color, .. } if color == "#ABCDEF"))
+        );
+        let (at, commands) = smooth
+            .iter()
+            .enumerate()
+            .find_map(|(at, op)| match op {
+                PlotOp::Path {
+                    commands,
+                    fill,
+                    stroke: Some(stroke),
+                    ..
+                } if stroke.color == "#ABCDEF" => {
+                    assert_eq!(fill, NO_FILL);
+                    Some((at, commands))
+                }
+                _ => None,
+            })
+            .expect("a curve");
+        assert!(at < marker_at(&smooth));
+        assert!(matches!(commands[0], GeometryPathCommand::Move { .. }));
+        assert_eq!(commands.len(), 4);
+        assert!(
+            commands[1..]
+                .iter()
+                .all(|command| matches!(command, GeometryPathCommand::Cubic { .. }))
+        );
+    }
+
+    #[test]
+    fn a_series_without_a_line_keys_its_legend_by_its_marker() {
+        let data = source(&[1.0, 2.0]);
+        let key = |none| {
+            let mut north = series("North", &data);
+            north.color = Some("#111111");
+            north.line = Some(PlotLine {
+                none,
+                ..PlotLine::default()
+            });
+            north.marker = Some(PlotMarker {
+                color: Some("#222222"),
+                symbol: Some(PlotMarkerSymbol::Circle),
+                ..PlotMarker::default()
+            });
+            let chart = PlotChart {
+                legend: Some(PlotLegend::default()),
+                ..grouped("line", group("line", vec![north]))
+            };
+            plot_chart(&chart, rect())
+                .into_iter()
+                .find_map(|op| match op {
+                    PlotOp::Rect { w, h, fill, .. } if is_swatch(w, h) => Some(fill),
+                    _ => None,
+                })
+                .expect("a legend key")
+        };
+        assert_eq!(key(true), "#222222");
+        assert_eq!(key(false), "#111111");
     }
 
     #[test]
@@ -9308,6 +9713,7 @@ mod tests {
             trend.marker = Some(PlotMarker {
                 size: Some(8.0),
                 symbol: Some(PlotMarkerSymbol::Diamond),
+                ..PlotMarker::default()
             });
             let mut group = group("line", vec![trend]);
             group.axis_ids = vec!["1"];
@@ -9647,6 +10053,155 @@ mod tests {
                 "{chart_type}"
             );
             assert_eq!(grid(chart_type, line(true)), 0, "{chart_type}");
+        }
+    }
+
+    #[test]
+    fn a_gridline_takes_the_colour_and_width_of_its_own_line() {
+        let line = |color, width_emu| {
+            Some(PlotLine {
+                none: false,
+                color,
+                width_emu,
+            })
+        };
+        assert_eq!(
+            gridline_stroke(None, MAJOR_GRIDLINE_PX),
+            (CHART_GRID_COLOR.to_owned(), MAJOR_GRIDLINE_PX)
+        );
+        assert_eq!(
+            gridline_stroke(line(Some("#FFFFFF26"), Some(19050.0)), MAJOR_GRIDLINE_PX),
+            ("#FFFFFF26".to_owned(), 2.0)
+        );
+        assert_eq!(
+            gridline_stroke(line(None, Some(f64::NAN)), MINOR_GRIDLINE_PX),
+            (CHART_GRID_COLOR.to_owned(), MINOR_GRIDLINE_PX)
+        );
+        assert_eq!(gridline_stroke(line(None, Some(1e30)), 0.5).1, MAX_LINE_PX);
+
+        let data = source(&[1.0, 2.0, 3.0]);
+        for chart_type in ["column", "bar", "radar"] {
+            let mut group = group(chart_type, vec![series("North", &data)]);
+            group.axis_ids = vec!["1"];
+            let mut axis = value_axis("1", 0.0, 4.0);
+            axis.major_gridline = line(Some("#12345680"), None);
+            let ops = plot_chart(
+                &PlotChart {
+                    axes: vec![axis],
+                    ..grouped(chart_type, group)
+                },
+                rect(),
+            );
+            let drawn = |want: &str| {
+                rules(&ops)
+                    .iter()
+                    .filter(|(.., color, _)| color == want)
+                    .count()
+            };
+            assert!(drawn("#12345680") > 0, "{chart_type}");
+            assert!(
+                !ops.iter().any(
+                    |op| matches!(op, PlotOp::Line { color, .. } if color == CHART_GRID_COLOR)
+                ),
+                "{chart_type}"
+            );
+        }
+    }
+
+    #[test]
+    fn groups_sharing_an_axis_draw_its_gridlines_once() {
+        let data = source(&[1.0, 2.0]);
+        let mut columns = group("column", vec![series("North", &data)]);
+        columns.axis_ids = vec!["1"];
+        let mut line = group("line", vec![series("South", &data)]);
+        line.axis_ids = vec!["1"];
+        let chart = combo_with_axes(columns, line, vec![value_axis("1", 0.0, 4.0)]);
+        assert_eq!(
+            plot_chart(&chart, rect())
+                .iter()
+                .filter(|op| matches!(op, PlotOp::Line { color, .. } if color == CHART_GRID_COLOR))
+                .count(),
+            5
+        );
+    }
+
+    #[test]
+    fn a_deleted_axis_draws_no_line() {
+        let data = source(&[1.0, 2.0]);
+        let mut group = group("column", vec![series("North", &data)]);
+        group.axis_ids = vec!["1", "2"];
+        let mut value = value_axis("1", 0.0, 4.0);
+        value.hidden = true;
+        let chart = PlotChart {
+            axes: vec![
+                value,
+                PlotAxis {
+                    id: Some("2"),
+                    kind: PlotAxisKind::Category,
+                    ..PlotAxis::default()
+                },
+            ],
+            ..grouped("column", group)
+        };
+        let rules = rules(&plot_chart(&chart, rect()));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].1, rules[0].3, "only the category axis is left");
+    }
+
+    #[test]
+    fn a_value_axis_stands_where_it_crosses_the_category_axis() {
+        let data = source(&[1.0, 2.0]);
+        let below = |chart_type: &'static str, crosses, reversed| {
+            let mut group = group(chart_type, vec![series("North", &data)]);
+            group.axis_ids = vec!["1", "2"];
+            let mut value = value_axis("1", 0.0, 4.0);
+            value.crosses = crosses;
+            value.line = Some(PlotLine {
+                color: Some("#ABCDEF"),
+                ..PlotLine::default()
+            });
+            value.major_tick_mark = Some("out");
+            let chart = PlotChart {
+                axes: vec![
+                    value,
+                    PlotAxis {
+                        id: Some("2"),
+                        kind: PlotAxisKind::Category,
+                        reversed,
+                        ..PlotAxis::default()
+                    },
+                ],
+                ..grouped(chart_type, group)
+            };
+            let ops = plot_chart(&chart, rect());
+            let rules = rules(&ops);
+            let at = |want: &str| {
+                rules
+                    .iter()
+                    .filter(|(.., color, _)| color == want)
+                    .map(|(x1, y1, x2, y2, ..)| ((x1 + x2) / 2.0, (y1 + y2) / 2.0))
+                    .collect::<Vec<_>>()
+            };
+            let (own, crossing) = (at("#ABCDEF"), at(CHART_AXIS_COLOR));
+            assert_eq!(own.len(), 6, "the axis and its tick marks");
+            let label = text_at(&ops, "4");
+            if chart_type == "bar" {
+                let near = own[5].1 > crossing[0].1;
+                assert_eq!(label.2 > crossing[0].1, near, "the labels follow the axis");
+                near
+            } else {
+                let near = own[5].0 < crossing[0].0;
+                assert_eq!(label.1 < crossing[0].0, near, "the labels follow the axis");
+                near
+            }
+        };
+        for chart_type in ["bar", "column"] {
+            assert!(below(chart_type, None, false), "{chart_type}");
+            assert!(below(chart_type, None, true), "{chart_type}");
+            assert!(below(chart_type, Some("autoZero"), false), "{chart_type}");
+            assert!(!below(chart_type, Some("autoZero"), true), "{chart_type}");
+            assert!(!below(chart_type, Some("max"), false), "{chart_type}");
+            assert!(below(chart_type, Some("max"), true), "{chart_type}");
         }
     }
 
@@ -10397,6 +10952,52 @@ mod tests {
         let (x1, y1, x2, _, color, width) = suppressed[0].clone();
         assert!(y1 > 0.0 && x2 > x1, "the surviving rule is the bottom one");
         assert_eq!((color.as_str(), width), ("#BFBFBF", 1.0));
+    }
+
+    #[test]
+    fn an_axis_title_keeps_its_own_style_and_centres_under_the_plot() {
+        let data = source(&[1.0, 2.0]);
+        let title = |title_text| {
+            let mut group = group("column", vec![series("North", &data)]);
+            group.axis_ids = vec!["1", "2"];
+            let chart = PlotChart {
+                axes: vec![
+                    value_axis("1", 0.0, 4.0),
+                    PlotAxis {
+                        id: Some("2"),
+                        kind: PlotAxisKind::Category,
+                        title: Some("Quarter"),
+                        text: PlotTextStyle {
+                            color: Some("#111111"),
+                            ..PlotTextStyle::default()
+                        },
+                        title_text,
+                        ..PlotAxis::default()
+                    },
+                ],
+                ..grouped("column", group)
+            };
+            plot_chart(&chart, rect())
+                .into_iter()
+                .find_map(|op| match op {
+                    PlotOp::Text {
+                        text, color, align, ..
+                    } if text == "Quarter" => Some((color, align)),
+                    _ => None,
+                })
+                .expect("the title")
+        };
+        assert_eq!(
+            title(PlotTextStyle::default()),
+            ("#111111".to_owned(), PlotTextAlign::Center)
+        );
+        assert_eq!(
+            title(PlotTextStyle {
+                color: Some("#222222"),
+                ..PlotTextStyle::default()
+            }),
+            ("#222222".to_owned(), PlotTextAlign::Center)
+        );
     }
 
     #[test]
@@ -12597,6 +13198,7 @@ mod tests {
             labelled.marker = Some(PlotMarker {
                 size: Some(8.0),
                 symbol: Some(PlotMarkerSymbol::Diamond),
+                ..PlotMarker::default()
             });
             labelled.labels = Some(PlotDataLabels {
                 show_value: true,
@@ -12634,6 +13236,11 @@ mod tests {
         assert!(
             (x + width / 2.0 - mx).abs() < 0.01 && baseline > my,
             "centred below"
+        );
+        let ((mx, my), x, baseline, width) = placed(Some("l"));
+        assert!(
+            x + width < mx && x + width > mx - 16.0 && (baseline - my).abs() < 8.0,
+            "ends beside the point"
         );
     }
 
