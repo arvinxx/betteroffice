@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ooxml_drawingml::{ColorValue, ShapeFill, ShapeOutline};
 use pptx_edit::{
-    DeckSession, EditCtx, EditError, PresetShapeDraft, ProposalEdit, ProposalRequest, ShapeDraft,
-    ShapeRect, ShapeSnapshot, ShapeStroke, TextAutofitMode, TextInsets, TextStyle,
+    DeckSession, DeckSnapshot, EditCtx, EditError, PresetShapeDraft, ProposalEdit, ProposalRequest,
+    ShapeDraft, ShapeKind, ShapeRect, ShapeSnapshot, ShapeStroke, TextAutofitMode, TextInsets,
+    TextStyle,
 };
 use pptx_parse::{ShapeNode, TextAutofit};
 
@@ -724,9 +725,6 @@ fn arc_angles_are_not_clamped_to_a_fraction() {
                         height: 914_400,
                     },
                     fill: None,
-                    text: None,
-                    style: None,
-                    text_anchor: None,
                 },
             )
             .unwrap()
@@ -765,4 +763,87 @@ fn arc_angles_are_not_clamped_to_a_fraction() {
             assert_eq!(saved.adjust_values.get(name), Some(angle), "{geometry}");
         }
     }
+}
+
+#[test]
+fn shapes_pictures_and_groups_rotate_and_survive_save() {
+    let session = DeckSession::open(FIXTURE, 703).unwrap();
+    let context = EditCtx::local("test");
+    for kind in [ShapeKind::Shape, ShapeKind::Picture, ShapeKind::Group] {
+        let before = session.snapshot().unwrap();
+        let (slide_id, shape) = first_of_kind(&before, kind);
+        let receipt = session
+            .set_shape_rotation(&context, &slide_id, &shape.id, -45.0)
+            .unwrap();
+        assert_eq!((receipt.before, receipt.after), (shape.rotation_deg, 315.0));
+        assert_history_round_trip(&session, before);
+
+        let after = session.snapshot().unwrap();
+        let mut rotated = find(&after, &shape.id).clone();
+        assert_eq!(rotated.rotation_deg, 315.0);
+        rotated.rotation_deg = shape.rotation_deg;
+        assert_eq!(rotated, shape);
+    }
+
+    let snapshot = session.snapshot().unwrap();
+    let replica = DeckSession::open_from_update(&session.encode_state_as_update_v1(), 704).unwrap();
+    assert_eq!(replica.snapshot().unwrap(), snapshot);
+    let reopened = DeckSession::open(&session.save().unwrap(), 705).unwrap();
+    for kind in [ShapeKind::Shape, ShapeKind::Picture, ShapeKind::Group] {
+        let (_, shape) = first_of_kind(&reopened.snapshot().unwrap(), kind);
+        assert_eq!(shape.rotation_deg, 315.0, "{kind:?}");
+    }
+}
+
+#[test]
+fn rotation_is_stored_as_the_file_stores_it_and_refuses_tables() {
+    let session = DeckSession::open(FIXTURE, 703).unwrap();
+    let context = EditCtx::local("test");
+    let snapshot = session.snapshot().unwrap();
+    let (slide_id, shape) = first_of_kind(&snapshot, ShapeKind::Shape);
+    for (degrees, stored) in [
+        (90.0, 90.0),
+        (360.0, 0.0),
+        (-0.000_001, 0.0),
+        (810.0, 90.0),
+        (33.333_333_333, 2_000_000.0 / 60_000.0),
+    ] {
+        let receipt = session
+            .set_shape_rotation(&context, &slide_id, &shape.id, degrees)
+            .unwrap();
+        assert_eq!(receipt.after, stored, "{degrees}");
+    }
+    let before = session.snapshot().unwrap();
+    for degrees in [f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            session.set_shape_rotation(&context, &slide_id, &shape.id, degrees),
+            Err(EditError::InvalidGeometry(_))
+        ));
+    }
+    let (table_slide, table) = first_of_kind(&before, ShapeKind::GraphicFrame);
+    assert!(matches!(
+        session.set_shape_rotation(&context, &table_slide, &table.id, 45.0),
+        Err(EditError::InvalidGeometry(_))
+    ));
+    assert_eq!(session.snapshot().unwrap(), before);
+}
+
+fn first_of_kind(snapshot: &DeckSnapshot, kind: ShapeKind) -> (String, ShapeSnapshot) {
+    snapshot
+        .slides
+        .iter()
+        .find_map(|slide| {
+            let shape = slide.shapes.iter().find(|shape| shape.kind == kind)?;
+            Some((slide.id.clone(), shape.clone()))
+        })
+        .unwrap()
+}
+
+fn find<'a>(snapshot: &'a DeckSnapshot, shape_id: &str) -> &'a ShapeSnapshot {
+    snapshot
+        .slides
+        .iter()
+        .flat_map(|slide| &slide.shapes)
+        .find(|shape| shape.id == shape_id)
+        .unwrap()
 }
