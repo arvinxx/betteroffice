@@ -180,7 +180,7 @@ pub fn parse_chart_space<E: ChartXml>(chart_space: &E) -> Option<ChartSpace> {
         plot_groups,
         axis_list: (!axis_list.is_empty()).then_some(axis_list),
         text: parse_text_properties(child(chart_space, "txPr")),
-        title_text: title.and_then(parse_title_text),
+        title_text: title.and_then(parse_rich_text_properties),
         fill: parse_fill(child(chart_space, "spPr")),
         plot_layout,
         user_shapes: Vec::new(),
@@ -579,6 +579,7 @@ fn vary_point_colors<E: ChartXml>(chart: &E, series: &mut ChartSeries, budget: &
                 index: Some(index as f64),
                 explosion: None,
                 color: accent_color(chart, index),
+                marker: None,
             }),
     );
     budget.spend_points(points.len() - before);
@@ -647,14 +648,6 @@ fn parse_series<E: ChartXml>(
             let x_value = child(series, "xVal");
             let category = child(series, "cat");
             let value = child(series, "val").or_else(|| child(series, "yVal"));
-            let marker = child(series, "marker");
-            let marker_symbol =
-                val_attr(marker.and_then(|value| child(value, "symbol"))).map(str::to_owned);
-            let marker_size = parse_number(val_attr(marker.and_then(|value| child(value, "size"))));
-            let marker_color = marker
-                .and_then(|marker| child(marker, "spPr"))
-                .and_then(|properties| first_deep(properties, "solidFill", 0))
-                .and_then(E::solid_fill_hex);
             // Varied colours only replace automatic ones: a series that paints
             // itself lends that fill to every point without its own.
             let series_fill = explicit_fill(series);
@@ -675,6 +668,7 @@ fn parse_series<E: ChartXml>(
                             }
                             _ => accent_color(point, index),
                         }),
+                    marker: parse_marker(child(point, "marker")),
                 })
             });
             budget.cut = false;
@@ -722,15 +716,10 @@ fn parse_series<E: ChartXml>(
                 axis_ids: (!axis_ids.is_empty()).then(|| axis_ids.to_vec()),
                 points: (!points.is_empty()).then_some(points),
                 grouping: grouping.map(str::to_owned),
-                marker: (marker_symbol.is_some()
-                    || marker_size.is_some()
-                    || marker_color.is_some())
-                .then_some(ChartMarker {
-                    symbol: marker_symbol,
-                    size: marker_size,
-                    color: marker_color,
-                }),
-                smooth: (val_attr(child(series, "smooth")) == Some("1")).then_some(true),
+                marker: parse_marker(child(series, "marker")),
+                smooth: child(series, "smooth")
+                    .is_some_and(|smooth| !matches!(val_attr(Some(smooth)), Some("0" | "false")))
+                    .then_some(true),
                 x_values: (!x_values.is_empty()).then_some(x_values),
                 bubble_sizes,
                 data_labels: parse_data_labels(child(series, "dLbls"), budget),
@@ -743,6 +732,22 @@ fn parse_series<E: ChartXml>(
         budget.omit_series(element);
     }
     series
+}
+
+/// A `c:marker`, or `None` when it declares nothing.
+fn parse_marker<E: ChartXml>(marker: Option<&E>) -> Option<ChartMarker> {
+    let marker = marker?;
+    let properties = child(marker, "spPr");
+    let parsed = ChartMarker {
+        symbol: val_attr(child(marker, "symbol")).map(str::to_owned),
+        size: parse_number(val_attr(child(marker, "size"))),
+        color: properties
+            .and_then(|properties| child(properties, "solidFill"))
+            .and_then(E::solid_fill_hex),
+        no_fill: properties.is_some_and(|properties| child(properties, "noFill").is_some()),
+        line: parse_line(properties),
+    };
+    (parsed != ChartMarker::default()).then_some(parsed)
 }
 
 fn flag<E: ChartXml>(parent: &E, local: &str) -> Option<bool> {
@@ -764,11 +769,13 @@ fn parse_data_labels<E: ChartXml>(
             Some(index) => Some(parse_index(val_attr(Some(index)))?),
             None => None,
         };
+        let mut switches = label_switches(point);
+        switches.text = parse_rich_text_properties(point);
         Some(ChartPointLabel {
             index,
             text: text_from_rich_text(child(point, "tx")),
             runs: label_runs(child(point, "tx")),
-            labels: label_switches(point),
+            labels: switches,
         })
     });
     let mut parsed = label_switches(labels);
@@ -809,9 +816,9 @@ fn source_linked<E: ChartXml>(format: &E) -> bool {
     matches!(format.attribute(None, "sourceLinked"), Some("1" | "true"))
 }
 
-/// The title's style: the first run of its `c:rich` over its `c:txPr`, because
-/// a literal run overrides the paragraph default it sits under.
-fn parse_title_text<E: ChartXml>(title: &E) -> Option<ChartTextProperties> {
+/// The style of a title or custom label: the first run of its `c:rich` over its
+/// `c:txPr`, because a literal run overrides the paragraph default it sits under.
+fn parse_rich_text_properties<E: ChartXml>(title: &E) -> Option<ChartTextProperties> {
     let base = parse_text_properties(child(title, "txPr"))
         .or_else(|| parse_text_properties(first_deep(title, "rich", 0)));
     let run = first_deep(title, "rich", 0)
@@ -913,6 +920,7 @@ fn parse_axis<E: ChartXml>(axis: &E) -> ChartAxis {
     ChartAxis {
         id: val_attr(child(axis, "axId")).map(str::to_owned),
         title: text_from_rich_text(child(axis, "title")),
+        title_text: child(axis, "title").and_then(parse_rich_text_properties),
         min: parse_number(val_attr(scaling.and_then(|value| child(value, "min")))),
         max: parse_number(val_attr(scaling.and_then(|value| child(value, "max")))),
         labels: None,

@@ -93,7 +93,7 @@ pub(crate) fn parse_chart_part(root: &XmlElement, theme: &Theme) -> Option<Chart
 mod tests {
     use super::*;
     use crate::xml::{ParseBudget, ParseLimits, parse_xml};
-    use ooxml_drawingml::chart::{ChartFill, ChartLine};
+    use ooxml_drawingml::chart::{ChartFill, ChartLine, ChartMarker};
 
     fn parse(xml: &str, theme: &Theme) -> Option<ChartSpace> {
         let limits = ParseLimits::default();
@@ -297,6 +297,67 @@ mod tests {
                 width_emu: None,
             })
         );
+    }
+
+    #[test]
+    fn a_marker_keeps_its_fill_apart_from_its_outline() {
+        let chart = parse(
+            r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:ser>
+                 <c:marker><c:symbol val="circle"/><c:spPr><a:noFill/><a:ln w="19050"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln></c:spPr></c:marker>
+                 <c:dPt><c:idx val="0"/><c:marker><c:spPr><a:solidFill><a:srgbClr val="445566"/></a:solidFill></c:spPr></c:marker></c:dPt>
+                 <c:dPt><c:idx val="1"/><c:marker/></c:dPt>
+                 <c:val><c:numCache><c:pt><c:v>3</c:v></c:pt><c:pt><c:v>1</c:v></c:pt></c:numCache></c:val>
+               </c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#,
+            &Theme::default(),
+        )
+        .expect("chart parses");
+        let series = &chart.plot_groups[0].series[0];
+        assert_eq!(
+            series.marker,
+            Some(ChartMarker {
+                symbol: Some("circle".to_owned()),
+                no_fill: true,
+                line: Some(ChartLine {
+                    none: false,
+                    color: Some("#112233".to_owned()),
+                    width_emu: Some(19050.0),
+                }),
+                ..ChartMarker::default()
+            })
+        );
+        let points = series.points.as_ref().unwrap();
+        assert_eq!(
+            points[0].marker,
+            Some(ChartMarker {
+                color: Some("#445566".to_owned()),
+                ..ChartMarker::default()
+            })
+        );
+        assert_eq!(points[1].marker, None);
+    }
+
+    #[test]
+    fn smooth_defaults_to_on_only_when_the_element_is_present() {
+        let smooth = |element: &str| {
+            parse(
+                &format!(
+                    r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:lineChart><c:ser>
+                         <c:val><c:numCache><c:pt><c:v>3</c:v></c:pt></c:numCache></c:val>{element}
+                       </c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#
+                ),
+                &Theme::default(),
+            )
+            .expect("chart parses")
+            .plot_groups[0]
+                .series[0]
+                .smooth
+        };
+        assert_eq!(smooth(""), None);
+        assert_eq!(smooth("<c:smooth/>"), Some(true));
+        assert_eq!(smooth(r#"<c:smooth val="1"/>"#), Some(true));
+        assert_eq!(smooth(r#"<c:smooth val="true"/>"#), Some(true));
+        assert_eq!(smooth(r#"<c:smooth val="0"/>"#), None);
+        assert_eq!(smooth(r#"<c:smooth val="false"/>"#), None);
     }
 
     #[test]

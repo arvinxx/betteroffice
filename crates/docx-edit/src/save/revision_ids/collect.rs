@@ -1420,6 +1420,7 @@ record!(ooxml_drawingml::chart::ChartAxis {
     major_gridline_line => "majorGridlineLine",
     minor_gridline_line => "minorGridlineLine",
     text,
+    title_text => "titleText",
     line,
 } skip {
     min, max, crosses_at, major_unit, minor_unit, logarithmic_base, reversed, hidden,
@@ -1446,8 +1447,8 @@ record!(ooxml_drawingml::chart::ChartLine {
 } skip { none, width_emu });
 
 record!(ooxml_drawingml::chart::ChartMarker {
-    symbol, color,
-} skip { size });
+    symbol, color, line,
+} skip { size, no_fill });
 
 record!(ooxml_drawingml::chart::ChartPlotGroup {
     chart_type => "chartType",
@@ -1464,7 +1465,7 @@ record!(ooxml_drawingml::chart::ChartPlotGroup {
 });
 
 record!(ooxml_drawingml::chart::ChartPoint {
-    color,
+    color, marker,
 } skip { index, explosion });
 
 record!(ooxml_drawingml::chart::ChartPointLabel {

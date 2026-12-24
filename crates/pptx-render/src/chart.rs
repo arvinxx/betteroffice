@@ -131,6 +131,7 @@ fn visit_chart_fonts_with_classifier(
         collect(axis.text, false, &[]);
         if let Some(title) = axis.title {
             collect(axis.text, false, scripts.text(title));
+            collect(axis.title_text, false, scripts.text(title));
         }
     }
     for title in [chart.axis_titles.category, chart.axis_titles.value]
@@ -240,7 +241,8 @@ fn plot_model_with_font<'a>(space: &'a ChartSpace, default_font: &'a str) -> Plo
     chart
 }
 
-/// Supplies value labels only for legacy charts without `c:dLbls`, and leaves
+/// Supplies value labels only for a plot group that says it shows them yet
+/// carries no `c:dLbls` on itself or on any series, and leaves
 /// a chart area with no `c:spPr` unfilled, as PowerPoint draws it.
 fn plot_model(space: &ChartSpace) -> PlotChart<'_> {
     let mut chart = PlotChart::from(space);
@@ -248,13 +250,15 @@ fn plot_model(space: &ChartSpace) -> PlotChart<'_> {
         chart.fill = Some(PlotFill::None);
     }
     for (group, plotted) in space.plot_groups.iter().zip(chart.plot_groups.iter_mut()) {
-        if !group.show_data_labels {
+        let declared = group.data_labels.is_some()
+            || group
+                .series
+                .iter()
+                .any(|series| series.data_labels.is_some());
+        if !group.show_data_labels || declared {
             continue;
         }
-        for (model, series) in group.series.iter().zip(plotted.series.iter_mut()) {
-            if model.data_labels.is_some() || group.data_labels.is_some() {
-                continue;
-            }
+        for series in &mut plotted.series {
             series.labels = Some(PlotDataLabels {
                 show_value: true,
                 ..PlotDataLabels::default()
@@ -1002,12 +1006,12 @@ mod tests {
         point_series.marker = Some(ChartMarker {
             symbol: Some("circle".to_owned()),
             size: Some(11.0),
-            color: None,
+            ..ChartMarker::default()
         });
         point_series.points = Some(vec![ChartPoint {
             index: Some(1.0),
-            explosion: None,
             color: "#AABBCC".to_owned(),
+            ..ChartPoint::default()
         }]);
         let mut group = group("line", vec![point_series]);
         group.show_data_labels = true;
@@ -1097,8 +1101,8 @@ mod tests {
         let mut point_series = series("Share", &[3.0, 1.0], "#112233");
         point_series.points = Some(vec![ChartPoint {
             index: Some(0.0),
-            explosion: None,
             color: "#AABBCC".to_owned(),
+            ..ChartPoint::default()
         }]);
         let mut group = group("pie", vec![point_series]);
         group.show_data_labels = true;
