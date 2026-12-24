@@ -140,6 +140,7 @@ fn save(bytes: &[u8], shapes: Vec<ShapeWrite>, background: Option<BackgroundWrit
             }],
             comments: None,
             notes: None,
+            sections: None,
         },
     )
     .unwrap()

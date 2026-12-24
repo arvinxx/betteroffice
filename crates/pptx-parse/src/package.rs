@@ -680,6 +680,7 @@ fn parse_presentation(
         height_emu,
         first_slide_num,
         slides,
+        sections: crate::sections::parse_sections(root),
         master_part_paths,
         default_text_style: parse_style_levels(root.child("defaultTextStyle")),
         default_text_paragraph: root

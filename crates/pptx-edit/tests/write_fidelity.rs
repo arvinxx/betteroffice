@@ -4390,6 +4390,7 @@ fn set_slide_layout_writer_requires_exactly_one_layout_relationship() {
             ],
             comments: None,
             notes: None,
+            sections: None,
         };
         assert!(
             matches!(pptx_parse::write_pptx_with_edits(&package, &write), Err(pptx_parse::PptxError::InvalidSlideLayoutRelationships { count: actual, .. }) if actual == count)

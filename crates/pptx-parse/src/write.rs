@@ -40,6 +40,15 @@ pub struct DeckWrite {
     pub slides: Vec<SlideWrite>,
     pub comments: Option<CommentsWrite>,
     pub notes: Option<NotesWrite>,
+    /// Replaces the section list; an empty list removes it.
+    pub sections: Option<Vec<SectionWrite>>,
+}
+
+/// A section whose slides are positions in `DeckWrite::slides`.
+pub struct SectionWrite {
+    pub id: String,
+    pub name: String,
+    pub slides: Vec<usize>,
 }
 
 /// Changed speaker notes; empty text clears the body placeholder.
@@ -549,6 +558,31 @@ fn write_deck(
             &mut replacements,
             &mut budget,
         )?;
+    }
+    if let Some(sections) = &deck.sections {
+        let slide_ids: Vec<u32> = final_order
+            .iter()
+            .map(|slide| match slide {
+                FinalSlide::Existing(reference) => reference.id,
+                FinalSlide::Added(index) => minted[*index].slide_id,
+            })
+            .collect();
+        let path = package.presentation.part_path.as_str();
+        let bytes = replacements
+            .get(path)
+            .map(Vec::as_slice)
+            .or_else(|| package.part_bytes(path))
+            .ok_or_else(|| PptxError::MissingPart(path.to_owned()))?;
+        let mut root = parse_xml(bytes, path, &mut budget)?;
+        let presentation_prefix = resolve_prefix(&mut root, PRESENTATIONML_NS, "p");
+        crate::sections::write_sections(
+            &mut root,
+            sections,
+            &slide_ids,
+            &qualified(&presentation_prefix, "extLst"),
+            &qualified(&presentation_prefix, "ext"),
+        );
+        replacements.insert(path.to_owned(), serialize_xml(&root));
     }
     if let Some(comments) = &deck.comments {
         patch_comment_parts(

@@ -8,8 +8,8 @@ use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide, CommentWrite,
     CommentsWrite, DeckWrite, InheritedTransform, LinkTextColor, NotesWrite, ParagraphWrite,
-    PictureAdd, PptxPackage, RunProperties, RunWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite,
-    SlideWrite, TextAutofit, TextTarget, TextWrite,
+    PictureAdd, PptxPackage, RunProperties, RunWrite, SectionWrite, ShapeAdd, ShapeNode,
+    ShapePatch, ShapeWrite, SlideWrite, TextAutofit, TextTarget, TextWrite,
 };
 use yrs::Transact;
 
@@ -318,7 +318,35 @@ fn deck_write(
         slides,
         comments: comments_write(current, baseline, package, copy_origins),
         notes: notes_write(current, baseline),
+        sections: sections_write(current, baseline),
     })
+}
+
+fn sections_write(current: &DeckSnapshot, baseline: &DeckSnapshot) -> Option<Vec<SectionWrite>> {
+    if current.sections == baseline.sections {
+        return None;
+    }
+    let positions: HashMap<&str, usize> = current
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, slide)| (slide.id.as_str(), index))
+        .collect();
+    Some(
+        current
+            .sections
+            .iter()
+            .map(|section| SectionWrite {
+                id: section.id.clone(),
+                name: section.name.clone(),
+                slides: section
+                    .slide_ids
+                    .iter()
+                    .filter_map(|id| positions.get(id.as_str()).copied())
+                    .collect(),
+            })
+            .collect(),
+    )
 }
 
 fn changed_layout(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option<String> {

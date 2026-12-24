@@ -99,6 +99,7 @@ fn slide_edit(shapes: Vec<ShapeWrite>) -> DeckWrite {
         }],
         comments: None,
         notes: None,
+        sections: None,
     }
 }
 

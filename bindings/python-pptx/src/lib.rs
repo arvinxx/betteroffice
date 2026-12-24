@@ -86,6 +86,7 @@ fn map_edit_error(error: EditError, message: String) -> PyErr {
         | EditError::InvalidFill(_)
         | EditError::InvalidAdjustment(_)
         | EditError::InvalidText(_)
+        | EditError::InvalidSections(_)
         | EditError::InvalidComment(_) => PyValueError::new_err(message),
         EditError::SlideNotFound(_)
         | EditError::ShapeNotFound(_)

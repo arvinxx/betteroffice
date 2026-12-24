@@ -241,6 +241,7 @@ impl From<betteroffice_pptx::Error> for DocumentToolError {
                 | EditError::InvalidText(_)
                 | EditError::InvalidFill(_)
                 | EditError::InvalidAdjustment(_)
+                | EditError::InvalidSections(_)
                 | EditError::InvalidTable(_) => "INVALID_ARGUMENT",
                 EditError::CollaborativeStructureOperation => "UNSUPPORTED",
                 _ => "ENGINE_ERROR",

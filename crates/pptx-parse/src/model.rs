@@ -171,6 +171,9 @@ pub struct Presentation {
     )]
     pub first_slide_num: i32,
     pub slides: Vec<SlideReference>,
+    /// `p14:sectionLst`, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     pub master_part_paths: Vec<String>,
     /// `p:defaultTextStyle`, one entry per list level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -186,6 +189,15 @@ fn default_first_slide_num() -> i32 {
 
 fn is_default_first_slide_num(value: &i32) -> bool {
     *value == default_first_slide_num()
+}
+
+/// A named run of slides, referenced by `p:sldId/@id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub slide_ids: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

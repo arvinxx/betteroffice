@@ -300,6 +300,27 @@ pub struct DeckSnapshot {
     pub comment_flavor: CommentFlavor,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<CommentSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<DeckSection>,
+}
+
+/// A named, contiguous run of slides; every slide belongs to one section when any exist.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckSection {
+    pub id: String,
+    pub name: String,
+    pub slide_ids: Vec<String>,
+}
+
+/// A section to write; a missing `id` mints one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SectionDraft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    pub slide_ids: Vec<String>,
 }
 
 fn legacy_comment_flavor(flavor: &CommentFlavor) -> bool {
@@ -648,6 +669,8 @@ pub enum EditError {
     CommentNotFound(String),
     #[error("invalid comment: {0}")]
     InvalidComment(String),
+    #[error("invalid sections: {0}")]
+    InvalidSections(String),
     #[error("index {index} is outside length {length}")]
     OutOfBounds { index: u32, length: u32 },
     #[error("text range {start}..{end} crosses a paragraph boundary")]

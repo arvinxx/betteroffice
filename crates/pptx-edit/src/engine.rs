@@ -12,9 +12,9 @@ use yrs::{StickyIndex, Subscription};
 use crate::structured::{PptxExportOptions, export_outcome_json};
 use crate::{
     CaretAnchor, CommentFlavor, DeckSession, DeckSnapshot, EditCtx, EditRequest, FindRequest,
-    LineDraft, MAX_REQUEST_BYTES, PictureDraft, PresetShapeDraft, ReadRequest, ShapeDraft,
-    ShapeReceipt, ShapeRect, ShapeStroke, SlideReceipt, TextReceipt, TextStyle, TextStylePatch,
-    TransformReceipt, UpdateEvent, UpdateOrigin, outcome_json, oversized_request,
+    LineDraft, MAX_REQUEST_BYTES, PictureDraft, PresetShapeDraft, ReadRequest, SectionDraft,
+    ShapeDraft, ShapeReceipt, ShapeRect, ShapeStroke, SlideReceipt, TextReceipt, TextStyle,
+    TextStylePatch, TransformReceipt, UpdateEvent, UpdateOrigin, outcome_json, oversized_request,
 };
 
 pub fn parse_pptx_json(data: &[u8]) -> Result<String, EngineError> {
@@ -334,6 +334,12 @@ struct SetSlideLayoutArgs {
     layout_part_path: String,
     #[serde(default)]
     mapping: Vec<(String, u32)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetSectionsArgs {
+    sections: Vec<SectionDraft>,
 }
 
 #[derive(Deserialize)]
@@ -1181,6 +1187,15 @@ impl Document {
         json(
             self.session
                 .move_slide(&local_context(), &args.slide_id, args.to_index)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_sections_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SetSectionsArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_sections(&local_context(), &args.sections)
                 .map_err(message_error)?,
         )
     }

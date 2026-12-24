@@ -1010,6 +1010,14 @@ impl PptxDocument {
     }
 
     #[napi(catch_unwind)]
+    pub fn set_sections_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .set_sections_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
     pub fn add_text_box_json(&self, env: Env, args: String) -> Result<String> {
         let _call = EngineCall::new(env);
         self.document(env)?

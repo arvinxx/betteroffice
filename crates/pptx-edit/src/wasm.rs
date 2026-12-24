@@ -435,6 +435,11 @@ impl PptxDocument {
         self.inner.move_slide_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setSectionsJson)]
+    pub fn set_sections_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_sections_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = addTextBoxJson)]
     pub fn add_text_box_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.add_text_box_json(args).map_err(to_js)

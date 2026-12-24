@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use crate::peer::{PeerError, PeerOpening};
 use crate::{
     CommentFlavor, DeckSession, EditCtx, EditRequest, LineDraft, PictureDraft, PresetShapeDraft,
-    ProposalEdit, ProposalRequest, ShapeDraft, ShapeRect, ShapeStroke, TextStyle, TextStylePatch,
+    ProposalEdit, ProposalRequest, SectionDraft, ShapeDraft, ShapeRect, ShapeStroke, TextStyle,
+    TextStylePatch,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -79,6 +80,7 @@ enum Op {
     DuplicateSlide(String, u32),
     DeleteSlide(String),
     MoveSlide(String, u32),
+    SetSections(Vec<SectionDraft>),
     SetSlideNotes(String, String),
     SetSlideLayout(String, String, Vec<(String, u32)>),
     AddTextBox(String, ShapeDraft),
@@ -481,6 +483,10 @@ impl WireOp {
                 let (id, index) = tuple(a, 2, 2)?;
                 Op::MoveSlide(id, index)
             }
+            "setSections" => {
+                let (sections,) = tuple(a, 1, 1)?;
+                Op::SetSections(sections)
+            }
             "setSlideLayout" => {
                 let (id, layout, mapping): (String, String, Option<Vec<(String, String)>>) =
                     tuple(a, 2, 3)?;
@@ -692,6 +698,7 @@ impl Op {
             Self::DuplicateSlide(id, at) => value(session.duplicate_slide(&ctx, id, *at)?),
             Self::DeleteSlide(id) => value(session.delete_slide(&ctx, id)?),
             Self::MoveSlide(id, at) => value(session.move_slide(&ctx, id, *at)?),
+            Self::SetSections(sections) => value(session.set_sections(&ctx, sections)?),
             Self::SetSlideLayout(id, layout, mapping) => {
                 session.set_slide_layout(&ctx, id, layout, mapping)?;
                 Ok(Value::Null)
@@ -805,7 +812,7 @@ impl Op {
             | Self::SetStoryParagraphs(id, _) => {
                 targets.insert(id.clone());
             }
-            Self::Undo | Self::Redo | Self::SetCommentFlavor(_) => {
+            Self::Undo | Self::Redo | Self::SetCommentFlavor(_) | Self::SetSections(_) => {
                 targets.insert("deck".into());
             }
             _ => {}
@@ -1143,6 +1150,8 @@ mod tests {
             json!({"method":"propose","args":["agent","reject this",[{"type":"setShapeFill","slideId":slide,"shapeId":shape,"color":"#FFFFFF"}]]}),
             json!({"method":"rejectProposal","args":["p2"]}),
             json!({"method":"rejectProposal","args":["absent"]}),
+            json!({"method":"setSections","args":[[{"name":"First","slideIds":[slide]},{"name":"Second","slideIds":std::iter::once(&new_slide).chain(snapshot.slides[1..].iter().map(|slide| &slide.id)).collect::<Vec<_>>()}]]}),
+            json!({"method":"moveSlide","args":[slide,1]}),
             json!({"method":"deleteSlide","args":[new_slide]}),
             json!({"method":"addUndoBoundary","args":[]}),
         ]

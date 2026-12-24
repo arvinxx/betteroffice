@@ -34,6 +34,7 @@ mod remote_cleanup;
 mod replay;
 mod save;
 mod search;
+mod sections;
 mod source_run_properties;
 mod staging;
 mod story;

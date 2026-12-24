@@ -238,6 +238,8 @@ impl DeckSession {
                         if root == META {
                             if key == "widthEmu" || key == "heightEmu" {
                                 receipt.deck_size_changed = true;
+                            } else if key == crate::sections::SECTIONS {
+                                receipt.slide_order_changed = true;
                             } else {
                                 receipt
                                     .changed_slide_ids

@@ -83,6 +83,8 @@ pub(crate) struct LayoutMetadata {
 pub(crate) struct DeckMetadata {
     slides: Vec<SlideMetadata>,
     layouts: Vec<LayoutMetadata>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<crate::DeckSection>,
     size: DeckSize,
 }
 
@@ -372,7 +374,7 @@ fn seed_shape(
     Ok(shape_id)
 }
 
-fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
+pub(crate) fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
     format!("slide:{slide_index}:{reference_id}")
 }
 
@@ -515,6 +517,7 @@ impl DeckSession {
         Ok(DeckMetadata {
             slides: summaries,
             layouts,
+            sections: crate::sections::live_sections(&txn, &self.package)?,
             size: DeckSize {
                 width: required_i64(&meta, &txn, "widthEmu")?,
                 height: required_i64(&meta, &txn, "heightEmu")?,
@@ -651,6 +654,7 @@ impl DeckSession {
             shape_order.push_back(&mut txn, shape_id.as_str());
         }
         order.insert(&mut txn, position, slide_id.as_str());
+        crate::sections::record_new_slide(&mut txn, &self.package)?;
         Ok(SlideReceipt {
             slide_id,
             from_index: None,
@@ -864,6 +868,7 @@ impl DeckSession {
         }
         slides.insert(&mut txn, new_id.as_str(), slide);
         order.insert(&mut txn, position, new_id.as_str());
+        crate::sections::record_new_slide(&mut txn, &self.package)?;
         drop(txn);
         self.automatic_undo_barrier();
         Ok(SlideReceipt {
@@ -954,9 +959,19 @@ impl DeckSession {
         }
         let from_index = live_slide_index(&txn, slide_id)?;
         if from_index != to_index {
+            let sections = crate::sections::sections_after_move(
+                &txn,
+                &self.package,
+                slide_id,
+                from_index,
+                to_index,
+            )?;
             remove_slide_entries(&order, &mut txn, slide_id);
             let (position, _) = slide_insert_position(&order, &txn, to_index)?;
             order.insert(&mut txn, position, slide_id);
+            if let Some(sections) = sections {
+                crate::sections::store_sections(&mut txn, &sections)?;
+            }
         }
         Ok(SlideReceipt {
             slide_id: slide_id.to_owned(),
@@ -3093,6 +3108,7 @@ fn snapshot_with_media(
         slides: slide_snapshots,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: snapshot_comments(&txn)?,
+        sections: crate::sections::live_sections(&txn, package)?,
     })
 }
 
@@ -3128,6 +3144,7 @@ pub(crate) fn snapshot_selected_slides(
         slides: selected,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: Vec::new(),
+        sections: Vec::new(),
     })
 }
 
@@ -3639,6 +3656,7 @@ fn seeded_snapshot(package: &PptxPackage, color_map: bool) -> EditResult<DeckSna
     Ok(DeckSnapshot {
         width_emu: baseline_integer("widthEmu", package.presentation.width_emu)?,
         height_emu: baseline_integer("heightEmu", package.presentation.height_emu)?,
+        sections: crate::sections::package_sections(package),
         slides,
         comment_flavor: package.comment_flavor.unwrap_or_default(),
         comments: baseline_comments(package, &|part| slide_id_by_part.get(part).cloned()),
@@ -3937,7 +3955,7 @@ fn live_slide_index<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<u32> {
 }
 
 /// The raw order index that places a new entry at visible `index`, and the visible length.
-fn slide_insert_position<T: ReadTxn>(
+pub(crate) fn slide_insert_position<T: ReadTxn>(
     order: &ArrayRef,
     txn: &T,
     index: u32,
@@ -3951,7 +3969,7 @@ fn slide_insert_position<T: ReadTxn>(
     }
 }
 
-fn remove_slide_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, slide_id: &str) {
+pub(crate) fn remove_slide_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, slide_id: &str) {
     let indices: Vec<u32> = order
         .iter(&*txn)
         .enumerate()

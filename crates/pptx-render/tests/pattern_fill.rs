@@ -557,6 +557,7 @@ fn write_shape_fill(source: &[u8], fill: ShapeFill) -> Result<Vec<u8>, PptxError
             }],
             comments: None,
             notes: None,
+            sections: None,
         },
     )
 }

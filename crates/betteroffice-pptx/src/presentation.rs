@@ -12,15 +12,15 @@ use pptx_edit::structured::{
     PptxStructuredContent,
 };
 use pptx_edit::{
-    CaretAnchor, CommandReadResponse, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSession,
-    DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal, EditRequest,
-    FindOutcome, FindRequest, HistoryReceipt, LineDraft, PictureDraft, PresetShapeDraft,
-    ReadOutcome, ReadRequest, ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt,
-    ShapeReceipt, ShapeRect, ShapeRotationReceipt, ShapeStroke, ShapeStrokeReceipt,
-    ShapeZOrderReceipt, SlideBackgroundReceipt, SlideReceipt, SlideScope, StorySnapshot,
-    TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt, TextParagraphDraft,
-    TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt, UndoCaptureMode,
-    UpdateEvent, UpdateSubscription, ValidationOutcome,
+    CaretAnchor, CommandReadResponse, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSection,
+    DeckSession, DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal,
+    EditRequest, FindOutcome, FindRequest, HistoryReceipt, LineDraft, PictureDraft,
+    PresetShapeDraft, ReadOutcome, ReadRequest, SectionDraft, ShapeAdjustReceipt, ShapeDraft,
+    ShapeFill, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeRotationReceipt, ShapeStroke,
+    ShapeStrokeReceipt, ShapeZOrderReceipt, SlideBackgroundReceipt, SlideReceipt, SlideScope,
+    StorySnapshot, TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt,
+    TextParagraphDraft, TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt,
+    UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
 use pptx_parse::{
     MediaPart, ParseLimits, PptxPackage, Presentation as PresentationModel, Slide, SlideLayout,
@@ -583,6 +583,15 @@ impl Presentation {
         to_index: u32,
     ) -> Result<SlideReceipt> {
         Ok(self.session.move_slide(context, slide_id, to_index)?)
+    }
+
+    /// Replaces every section and orders slides to match; an empty list removes them.
+    pub fn set_sections(
+        &self,
+        context: &EditCtx,
+        sections: &[SectionDraft],
+    ) -> Result<Vec<DeckSection>> {
+        Ok(self.session.set_sections(context, sections)?)
     }
 
     /// Changes layout and maps existing placeholders.
