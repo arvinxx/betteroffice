@@ -72,8 +72,12 @@ function useSettledPreview(frame: PeerlessConfirmedFrame | null | undefined, act
   return settled.frame;
 }
 
-const Preview = memo(function Preview({ frame, run, fit, previewFit, current }: {
-  frame: PeerlessConfirmedFrame; run: PeerlessPresentation; fit: SlideFit;
+const PREVIEW_WIDTH = 128;
+/** Slides under the first of their section are indented, which leaves them less room. */
+const CHILD_PREVIEW_WIDTH = 108;
+
+const Preview = memo(function Preview({ frame, run, fit, width, previewFit, current }: {
+  width: number; frame: PeerlessConfirmedFrame; run: PeerlessPresentation; fit: SlideFit;
   previewFit(frame: PeerlessConfirmedFrame, run: PeerlessPresentation): SlideFit | null;
   current(token: SlideFit, run: PeerlessPresentation): boolean;
 }) {
@@ -84,19 +88,19 @@ const Preview = memo(function Preview({ frame, run, fit, previewFit, current }: 
   useEffect(() => {
     const valid = () => {
       const token = latest.current.previewFit(frame, run);
-      return Boolean(token && token.scale === fit.scale && token.dpr === fit.dpr && latest.current.current(token, run));
+      return Boolean(token && token.scale * width / PREVIEW_WIDTH === fit.scale && token.dpr === fit.dpr && latest.current.current(token, run));
     };
     if (!canvas.current) return;
     const painter = createSlidePreviewPainter(canvas.current, frame, run, fit, valid);
     resume.current = (current) => painter.resume(current);
     return () => { resume.current = null; painter.dispose(); };
-  }, [frame, run, fit.scale, fit.dpr]);
+  }, [frame, run, fit.scale, fit.dpr, width]);
   useEffect(() => {
     let alive = true;
     void resume.current?.(() => alive).catch(() => {});
     return () => { alive = false; };
   }, [frame, run, fit.scale, fit.dpr, fit.generation]);
-  return <canvas ref={canvas} style={{ width: 128, display: 'block' }} aria-hidden="true" />;
+  return <canvas ref={canvas} style={{ width, display: 'block' }} aria-hidden="true" />;
 });
 
 /** Set when a collapsed section is dragged as a whole. */
@@ -133,14 +137,18 @@ const Slide = memo(function Slide({ id, name, index, total, active, disabled, fr
   const { t } = useMenuTranslation();
   const settled = useSettledPreview(frame, active, run);
   const { cover, collapsed, child } = row;
-  const fit = useMemo(() => settled ? previewFit(settled, run) : null, [settled, run, previewFit]);
+  const width = child && orientation === 'vertical' ? CHILD_PREVIEW_WIDTH : PREVIEW_WIDTH;
+  const fit = useMemo(() => {
+    const token = settled ? previewFit(settled, run) : null;
+    return token && { ...token, scale: token.scale * width / PREVIEW_WIDTH };
+  }, [settled, run, previewFit, width]);
   const counter = { current: index + 1, total };
   const title = frame ? slideTitle(frame.displayList) : name;
   const slide = <button type="button" disabled={disabled}
     data-slide-id={id} data-section-child={child ? '' : undefined}
     aria-label={title ? t('a11y.slideWithTitle', { ...counter, title }) : t('slides.canvasLabel', counter)}
     aria-current={active ? 'page' : undefined}
-    style={{ ...(active ? styles.activeSlide : styles.slide), ...(child && orientation === 'vertical' ? styles.sectionChild : {}) }}
+    style={{ ...(active ? styles.activeSlide : styles.slide), ...(width === CHILD_PREVIEW_WIDTH ? styles.sectionChild : {}) }}
     draggable={!run.store.getSnapshot().editState.readOnly}
     onDragStart={(event) => {
       event.dataTransfer.setData('text/plain', id);
@@ -186,7 +194,7 @@ const Slide = memo(function Slide({ id, name, index, total, active, disabled, fr
     }}>
     <span style={styles.number}>{index + 1}</span>
     <span data-slide-stack={collapsed ? '' : undefined} style={collapsed ? { ...styles.preview, ...styles.stack } : styles.preview}>
-      {settled && fit ? <Preview frame={settled} run={run} fit={fit} previewFit={previewFit} current={current} /> : <span style={styles.title}>{name ?? t('slides.fallbackTitle', { number: index + 1 })}</span>}
+      {settled && fit ? <Preview frame={settled} run={run} fit={fit} width={width} previewFit={previewFit} current={current} /> : <span style={styles.title}>{name ?? t('slides.fallbackTitle', { number: index + 1 })}</span>}
     </span>
   </button>;
   if (!cover) return slide;
