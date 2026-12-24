@@ -299,6 +299,13 @@
     "text": "Tekstmenu",
     "shape": "Figurmenu",
     "table": "Tabelmenu",
-    "slide": "Diasmenu"
+    "slide": "Diasmenu",
+    "newSection": "Ny sektion herfra",
+    "renameSection": "Omdøb sektion",
+    "removeSection": "Fjern sektion",
+    "sectionLabel": "Sektion {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Unavngivet sektion",
+    "defaultSection": "Standardsektion"
   }
 }

@@ -290,7 +290,14 @@
     "text": "पाठ मेनू",
     "shape": "आकृति मेनू",
     "table": "तालिका मेनू",
-    "slide": "स्लाइड मेनू"
+    "slide": "स्लाइड मेनू",
+    "newSection": "यहाँ से नया अनुभाग",
+    "renameSection": "अनुभाग का नाम बदलें",
+    "removeSection": "अनुभाग हटाएं",
+    "sectionLabel": "अनुभाग {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "शीर्षकहीन अनुभाग",
+    "defaultSection": "डिफ़ॉल्ट अनुभाग"
   },
   "keys": {
     "ctrl": "Ctrl",

@@ -283,6 +283,9 @@ export interface PptxAsyncPresentationProps {
   onSaveState?: (state: AutosaveState, info: AutosaveInfo) => void;
   /** Whether Save also downloads a copy. Defaults to true without onSave, false with it. */
   downloadOnSave?: boolean;
+  /** Section ids the slide panel shows collapsed; omit to let the panel keep them. */
+  collapsedSections?: readonly string[];
+  onCollapsedSectionsChange?: (ids: string[]) => void;
   /** Initial zoom scale, clamped to 0.1 to 5; omit to fit the slide. */
   initialZoom?: number;
   /** Rendered while the presentation opens. */

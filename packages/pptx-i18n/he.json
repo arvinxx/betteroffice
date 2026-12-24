@@ -290,7 +290,14 @@
     "text": "תפריט טקסט",
     "shape": "תפריט צורה",
     "table": "תפריט טבלה",
-    "slide": "תפריט שקופית"
+    "slide": "תפריט שקופית",
+    "newSection": "מקטע חדש מכאן",
+    "renameSection": "שינוי שם המקטע",
+    "removeSection": "הסרת המקטע",
+    "sectionLabel": "מקטע {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "מקטע ללא כותרת",
+    "defaultSection": "מקטע ברירת מחדל"
   },
   "keys": {
     "ctrl": "Ctrl",

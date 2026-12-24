@@ -832,7 +832,7 @@ import type { SessionFailure } from '../../../../shared/office-session/types';
 import type { PresentationHandle, SavePresentationOptions } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
-import type { DeckSnapshot, ParagraphAlignment, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { DeckSection, DeckSnapshot, ParagraphAlignment, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
 import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
 import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
@@ -844,7 +844,7 @@ export type PresentationCommandAccessMethods = Pick<PresentationHandle, Exclude<
 };
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
-export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeRotation", "removeShape", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setStoryParagraphs", "insertParagraphBreak", "addTextBox", "addShape", "addLine", "addPicture", "insertText", "setSlideLayout"];
+export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeRotation", "removeShape", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "setSections", "duplicateSlide", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setStoryParagraphs", "insertParagraphBreak", "addTextBox", "addShape", "addLine", "addPicture", "insertText", "setSlideLayout"];
 export type PresentationCommandMutationMethods = Pick<PresentationHandle, (typeof PRESENTATION_COMMAND_MUTATIONS)[number]>;
 export type PresentationCommandMutation = {
     [K in keyof PresentationCommandMutationMethods]: {
@@ -1191,6 +1191,7 @@ export interface PresentationCommandAck extends PresentationCommandIdentity {
     activeSlideId?: string | null;
     historyThroughSeq?: number;
     slides?: PresentationSlideSummary[];
+    sections?: DeckSection[];
     size?: {
         width: number;
         height: number;
@@ -1803,6 +1804,7 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     duplicateSlide: true;
     deleteSlide: true;
     moveSlide: true;
+    setSections: true;
     setSlideNotes: true;
     setSlideLayout: true;
     addTextBox: true;
@@ -3708,7 +3710,19 @@ export interface DeckSnapshot {
     slides: SlideSnapshot[];
     commentFlavor?: CommentFlavor;
     comments?: CommentSnapshot[];
+    /** Absent when the deck has no sections. */
+    sections?: DeckSection[];
 }
+/** A named, contiguous run of slides; every slide belongs to one section when any exist. */
+export interface DeckSection {
+    id: string;
+    name: string;
+    slideIds: string[];
+}
+/** A section to write; omit `id` to mint one. */
+export type DeckSectionDraft = Omit<DeckSection, 'id'> & {
+    id?: string;
+};
 /** Legacy comments or modern threads. */
 export type CommentFlavor = 'legacy' | 'modern';
 export interface CommentSnapshot {
@@ -4387,6 +4401,7 @@ export class PptxDocument {
     setCommentPositionJson(args: string): string;
     setCommentStatusJson(args: string): string;
     setParagraphAlignmentJson(args: string): string;
+    setSectionsJson(args: string): string;
     setShapeAdjustJson(args: string): string;
     setShapeFillJson(args: string): string;
     setShapeRectJson(args: string): string;
@@ -4588,6 +4603,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSectionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeAdjustJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeRectJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4662,7 +4678,7 @@ import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMark
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
-import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, LineDraft, ParagraphAlignment, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeRotationReceipt, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt } from '../types';
+import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSection, DeckSectionDraft, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, LineDraft, ParagraphAlignment, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeRotationReceipt, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -4830,7 +4846,13 @@ export interface PresentationHandle extends CollaborationReplica {
     }): Profiled<SlideReceipt>;
     duplicateSlide(slideId: string, toIndex: number): SlideReceipt;
     deleteSlide(slideId: string): SlideReceipt;
+    /** The slide joins the section of the slide it displaces. */
     moveSlide(slideId: string, toIndex: number): SlideReceipt;
+    /**
+     * Replaces every section in one undo step and orders slides to match. List each slide once;
+     * an empty list removes the sections and keeps the order.
+     */
+    setSections(sections: readonly DeckSectionDraft[]): DeckSection[];
     /** Sets a slide's speaker notes; empty text clears them. */
     setSlideNotes(slideId: string, text: string): void;
     setSlideLayout(slideId: string, layoutId: string, mapping?: Array<[string, string]>): void;
@@ -4905,7 +4927,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addLine", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeRotation", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSections", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addLine", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeRotation", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {
@@ -4968,6 +4990,7 @@ type PresentationMetadata = {
         layoutType: string | null;
         masterPartPath?: string | null;
     }[];
+    sections?: DeckSection[];
     size: {
         width: number;
         height: number;

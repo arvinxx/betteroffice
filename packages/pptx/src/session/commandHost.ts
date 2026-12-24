@@ -1048,7 +1048,7 @@ export function registerPresentationCommandHandlers(
       editState: edit, outcomes: commandOutcomes,
       dirtySlideIds, activeSlideId, historyThroughSeq, ...slicedFonts?.ack(),
       ...(creation ? { creation } : {}), ...(editResult ? { editResult } : {}), ...(fontId !== undefined ? { fontId } : {}),
-      ...(history ? { slides: metadata!.slides, size: metadata!.size } : {}),
+      ...(history ? { slides: metadata!.slides, sections: metadata!.sections ?? [], size: metadata!.size } : {}),
       frame: result?.value ?? null }, [...(result?.transfer ?? []), ...updates.map((update) => update.bytes)]);
     for (const { assetId } of reply.value.frame?.media ?? []) sentMedia.add(assetId);
     return reply;
@@ -1682,8 +1682,9 @@ export function registerPresentationCommandHandlers(
       if (before === after) return false;
       const layoutSlideId = command.kind === 'invoke' && command.payload.method === 'setSlideLayout'
         ? command.payload.args[0] : undefined;
-      admitted.receipt = { applied: true, changedSlideIds: layoutSlideId === undefined ? [...revisions.keys()] : [layoutSlideId], deckSizeChanged: false,
-        slideOrderChanged: ['insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'acceptProposal'].includes(admitted.method) };
+      admitted.receipt = { applied: true, changedSlideIds: layoutSlideId !== undefined ? [layoutSlideId]
+        : admitted.method === 'setSections' ? [] : [...revisions.keys()], deckSizeChanged: false,
+        slideOrderChanged: ['insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSections', 'acceptProposal'].includes(admitted.method) };
       refreshHistory(command.seq, admitted.receipt);
       if (layoutSlideId !== undefined) metadataVersion = after;
       if (admitted.method === 'insertSlide' || admitted.method === 'duplicateSlide') activeSlideId = (admitted.result as { slideId: string }).slideId;
@@ -2179,7 +2180,7 @@ export function registerPresentationCommandHandlers(
         const recoveryUpdate = sourceBaseline ? undefined : ownedBuffer(handle.encodeStateAsUpdate());
         if (requestedFonts) loadDefaultFonts();
         const reply = transferable<PresentationSharedOpenResult>({ ...result.value, shared: projection.ack(result.value),
-          slides: openedMetadata.slides, ...(openedMetadata.layouts ? { layouts: openedMetadata.layouts } : {}), size: openedMetadata.size,
+          slides: openedMetadata.slides, sections: openedMetadata.sections ?? [], ...(openedMetadata.layouts ? { layouts: openedMetadata.layouts } : {}), size: openedMetadata.size,
           activeSlideId, frame: result.value.frame ?? null, recoveryBaseline: sourceBaseline ? 'source' : 'update',
           recoveryEngine: engineVersion(), ...(recoveryUpdate ? { recoveryUpdate } : {}),
           ...(fonts ? { defaultFonts: fonts } : {}) },

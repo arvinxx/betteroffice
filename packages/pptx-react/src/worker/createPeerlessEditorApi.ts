@@ -6,6 +6,7 @@ import type {
   PresentationCommandAccessMethod,
 } from '@betteroffice/pptx/worker';
 import { copyExportFaceBytes, invokePeerless } from './peerlessObjectCommands';
+import { createSlideBoard, type PptxSlideBoard } from './slideBoard';
 import { peerlessGestureActive } from './peerlessViewStore';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import type { PptxCommandStore } from '../commands/types';
@@ -31,6 +32,11 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   [K in keyof AsyncOperations]: (...args: Parameters<AsyncOperations[K]>) => Promise<ReturnType<AsyncOperations[K]>>;
 } & Pick<PptxAsyncEditorAccess, 'exportStructured' | 'exportMarkdown'> & {
   handleAsync(): Promise<PptxAsyncEditorAccess>;
+  /**
+   * Live slides, sections and previews for a host-drawn overview; absent on the in-thread engine.
+   * @experimental
+   */
+  readonly slideBoard?: PptxSlideBoard;
   /** Flushes pending input, serializes the presentation to .pptx bytes and hands them to onSave. Does not download. */
   save(options?: SavePresentationOptions): Promise<Uint8Array>;
   /** @deprecated Use {@link save}, which is async on the default editor. */
@@ -129,6 +135,7 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     saveAsync: () => api.save(),
     recoverySave: () => run.recover(),
     whenHydrated: installed,
+    slideBoard: createSlideBoard(run),
     handleAsync: async () => { await installed(); return access; },
     flushPendingInput: () => fenced(async () => { await run.client.flush(); await installed(); }),
     version: () => fenced(async () => (await run.client.flush()).version),

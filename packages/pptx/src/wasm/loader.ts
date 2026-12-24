@@ -62,6 +62,8 @@ import type {
   CommentFlavor,
   CommentReceipt,
   CommentSnapshot,
+  DeckSection,
+  DeckSectionDraft,
   DeckSnapshot,
   HistoryProfile,
   HistoryResult,
@@ -260,7 +262,13 @@ export interface PresentationHandle extends CollaborationReplica {
   ): Profiled<SlideReceipt>;
   duplicateSlide(slideId: string, toIndex: number): SlideReceipt;
   deleteSlide(slideId: string): SlideReceipt;
+  /** The slide joins the section of the slide it displaces. */
   moveSlide(slideId: string, toIndex: number): SlideReceipt;
+  /**
+   * Replaces every section in one undo step and orders slides to match. List each slide once;
+   * an empty list removes the sections and keeps the order.
+   */
+  setSections(sections: readonly DeckSectionDraft[]): DeckSection[];
   /** Sets a slide's speaker notes; empty text clears them. */
   setSlideNotes(slideId: string, text: string): void;
   setSlideLayout(slideId: string, layoutId: string, mapping?: Array<[string, string]>): void;
@@ -357,7 +365,7 @@ export class PresentationPeerError extends Error {
 const replayMethods = [
   'insertText', 'deleteText', 'formatText', 'setStoryParagraphs', 'insertParagraphBreak', 'setParagraphAlignment',
   'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
-  'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addLine', 'addPicture',
+  'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSections', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addLine', 'addPicture',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
   'setShapeAdjust', 'setShapeRotation', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
   'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment',
@@ -487,6 +495,7 @@ type PresentationMetadata = {
     layoutType: string | null;
     masterPartPath?: string | null;
   }[];
+  sections?: DeckSection[];
   size: { width: number; height: number };
 };
 type PptxStoryFormattingTarget = { slideId: string; shapeId: string; storyId: string };
@@ -1152,6 +1161,9 @@ function openPresentationInternal(
         () => doc.moveSlideJson(JSON.stringify({ slideId, toIndex })),
         true
       );
+    },
+    setSections(sections): DeckSection[] {
+      return jsonWasmCall(() => doc.setSectionsJson(JSON.stringify({ sections })), true);
     },
     setSlideLayout(slideId, layoutId, mapping = []): void {
       const targets = mapping.map(([shape, target]) => {

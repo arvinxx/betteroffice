@@ -4,6 +4,7 @@ export type { FontFaceRequest } from '../../../shared/fontFaceRequest';
 export type { AutosaveInfo, AutosavePolicy, AutosaveState } from '../../../shared/autosave/autosave';
 export { PptxEditor, PptxWorkerEditorChunkLoadError } from './PptxEditor';
 export type { PptxAsyncEditorApi, PptxAsyncEditorAccess } from './worker/createPeerlessEditorApi';
+export type { PptxSlideBoard, PptxSlideBoardSnapshot } from './worker/slideBoard';
 export type { PptxWorkerEditorApi } from './worker/createWorkerEditorApi';
 export type { PptxWorkerEditorProps } from './worker/PptxWorkerEditor';
 export type {

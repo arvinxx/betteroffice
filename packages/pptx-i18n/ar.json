@@ -290,7 +290,14 @@
     "text": "قائمة النص",
     "shape": "قائمة الشكل",
     "table": "قائمة الجدول",
-    "slide": "قائمة الشريحة"
+    "slide": "قائمة الشريحة",
+    "newSection": "قسم جديد من هنا",
+    "renameSection": "إعادة تسمية القسم",
+    "removeSection": "إزالة القسم",
+    "sectionLabel": "القسم {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "قسم بلا عنوان",
+    "defaultSection": "القسم الافتراضي"
   },
   "keys": {
     "ctrl": "Ctrl",

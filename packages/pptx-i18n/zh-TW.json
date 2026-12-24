@@ -290,7 +290,14 @@
     "text": "文字功能表",
     "shape": "圖案功能表",
     "table": "表格功能表",
-    "slide": "投影片功能表"
+    "slide": "投影片功能表",
+    "newSection": "從此頁新增群組",
+    "renameSection": "重新命名群組",
+    "removeSection": "取消群組",
+    "sectionLabel": "群組 {name}",
+    "sectionCount": "{name} · {count} 頁",
+    "untitledSection": "新群組",
+    "defaultSection": "預設群組"
   },
   "keys": {
     "ctrl": "Ctrl",

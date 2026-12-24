@@ -290,7 +290,14 @@
     "text": "Tekstmenu",
     "shape": "Vormmenu",
     "table": "Tabelmenu",
-    "slide": "Diamenu"
+    "slide": "Diamenu",
+    "newSection": "Nieuwe sectie vanaf hier",
+    "renameSection": "Naam van sectie wijzigen",
+    "removeSection": "Sectie verwijderen",
+    "sectionLabel": "Sectie {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Naamloze sectie",
+    "defaultSection": "Standaardsectie"
   },
   "keys": {
     "ctrl": "Ctrl",

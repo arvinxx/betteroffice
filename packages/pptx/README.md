@@ -99,7 +99,8 @@ worker session; its API can change in minor releases.
 
 `layoutSlide(index)` uses a zero-based slide index. `snapshot()` returns the deck model, and
 `layouts()` lists layout IDs and names for `insertSlide`. `duplicateSlide` copies slide content and
-speaker notes, excluding comments. Shape coordinates use EMU (English Metric Units, 914,400 per inch); text offsets use
+speaker notes, excluding comments. `snapshot().sections` lists the deck's sections; `setSections`
+replaces them and orders the slides to match in one undo step, and moved or added slides stay in a section. Shape coordinates use EMU (English Metric Units, 914,400 per inch); text offsets use
 UTF-16 code units.
 
 For embedded images, pass `paintSlide` an options object with `resolveImage`, a function mapping an

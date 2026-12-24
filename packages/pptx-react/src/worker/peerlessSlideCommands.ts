@@ -1,3 +1,4 @@
+import type { DeckSectionDraft } from '@betteroffice/pptx';
 import { defaultInsertLayoutPath } from '../slideLayouts';
 import { invokePeerless } from './peerlessObjectCommands';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
@@ -28,4 +29,8 @@ export function peerlessMoveSlide(run: PeerlessPresentation, id: string, index: 
 
 export function peerlessDeleteSlide(run: PeerlessPresentation, id: string) {
   return invokePeerless(run, { method: 'deleteSlide', args: [id] });
+}
+
+export function peerlessSetSections(run: PeerlessPresentation, sections: DeckSectionDraft[]) {
+  return invokePeerless(run, { method: 'setSections', args: [sections] });
 }

@@ -3,6 +3,13 @@
     "text": "Text menu",
     "shape": "Shape menu",
     "table": "Table menu",
-    "slide": "Slide menu"
+    "slide": "Slide menu",
+    "newSection": "New section from here",
+    "renameSection": "Rename section",
+    "removeSection": "Remove section",
+    "sectionLabel": "Section {name}",
+    "sectionCount": "{name} · {count, plural, one {# slide} other {# slides}}",
+    "untitledSection": "Untitled section",
+    "defaultSection": "Default section"
   }
 }

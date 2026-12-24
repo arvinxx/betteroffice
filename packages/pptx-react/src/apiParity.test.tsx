@@ -332,7 +332,7 @@ async function expectDirectError(operation: Promise<unknown>, expected: Error, m
 }
 
 const directMutationMembers = Object.keys(directMutationCases('', '')) as (keyof ReturnType<typeof directMutationCases>)[];
-const engineValidatedMethods: readonly string[] = [...directMutationMembers, 'setSlideLayout'];
+const engineValidatedMethods: readonly string[] = [...directMutationMembers, 'setSlideLayout', 'setSections'];
 
 type SetSlideLayoutArgs = Parameters<PresentationHandle['setSlideLayout']>;
 type SlideLayoutAccess = PptxAsyncEditorAccess & {
@@ -915,6 +915,7 @@ for (const route of ['worker', 'in-thread'] as const) {
           deleteSlide: ['missing-slide'],
           moveSlide: [slide.id, -1],
           duplicateSlide: [slide.id, -1],
+          setSections: [[]],
           setSlideNotes: [slide.id, '\u0000'],
           setSlideLayout: [slide.id, targetSlideLayout],
           addComment: [slide.id, { ...commentDraft, text: '' }],

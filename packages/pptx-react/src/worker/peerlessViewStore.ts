@@ -510,8 +510,8 @@ export function createPeerlessViewStore(
       frame.coversThroughSeq < view.presentedThroughSeq) return false;
     const state = client.state;
     if (matches(state) && state.throughSeq === frame.coversThroughSeq) {
-      const { slides, size, ...ack } = state;
-      receiveAck({ ...ack, ...(state.historyThroughSeq === state.throughSeq ? { slides, size } : {}), frame: undefined });
+      const { slides, sections, size, ...ack } = state;
+      receiveAck({ ...ack, ...(state.historyThroughSeq === state.throughSeq ? { slides, sections, size } : {}), frame: undefined });
     }
     const previous = view.confirmed?.frame;
     const activation = navigationReply?.seq === frame.coversThroughSeq && navigationReply.slideId === frame.slideId;

@@ -128,6 +128,8 @@ export type {
   CommentSnapshot,
   ConnectorGeometry,
   ConnectorSide,
+  DeckSection,
+  DeckSectionDraft,
   DeckSnapshot,
   EditProfile,
   GeometryPathCommand,

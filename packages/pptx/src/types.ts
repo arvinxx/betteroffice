@@ -266,7 +266,19 @@ export interface DeckSnapshot {
   slides: SlideSnapshot[];
   commentFlavor?: CommentFlavor;
   comments?: CommentSnapshot[];
+  /** Absent when the deck has no sections. */
+  sections?: DeckSection[];
 }
+
+/** A named, contiguous run of slides; every slide belongs to one section when any exist. */
+export interface DeckSection {
+  id: string;
+  name: string;
+  slideIds: string[];
+}
+
+/** A section to write; omit `id` to mint one. */
+export type DeckSectionDraft = Omit<DeckSection, 'id'> & { id?: string };
 
 /** Legacy comments or modern threads. */
 export type CommentFlavor = 'legacy' | 'modern';

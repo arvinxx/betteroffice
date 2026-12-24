@@ -16,7 +16,7 @@ export type PresentationSharedAck = CommandAck<
 > & {
   selection: PresentationCommandSelected | null;
   editState: PresentationCommandEditState;
-  pptx: Pick<PresentationCommandAck, 'incarnation' | 'version' | 'outcomes' | 'dirtySlideIds' | 'activeSlideId' | 'historyThroughSeq' | 'slicedFamilies' | 'slicedPlainStyles' | 'slides' | 'size' | 'creation' | 'editResult' | 'fontId' | 'updates' | 'mutationResult' | 'change'> & {
+  pptx: Pick<PresentationCommandAck, 'incarnation' | 'version' | 'outcomes' | 'dirtySlideIds' | 'activeSlideId' | 'historyThroughSeq' | 'slicedFamilies' | 'slicedPlainStyles' | 'slides' | 'sections' | 'size' | 'creation' | 'editResult' | 'fontId' | 'updates' | 'mutationResult' | 'change'> & {
     retainedBasis?: VersionAssociation;
   };
 };
@@ -82,7 +82,7 @@ export function createPresentationCommandProjection() {
           ...(value.fontId !== undefined ? { fontId: value.fontId } : {}),
           ...(value.slicedFamilies ? { slicedFamilies: value.slicedFamilies } : {}),
           ...(value.slicedPlainStyles ? { slicedPlainStyles: value.slicedPlainStyles } : {}),
-          ...(value.slides ? { slides: value.slides, size: value.size } : {}),
+          ...(value.slides ? { slides: value.slides, sections: value.sections ?? [], size: value.size } : {}),
           ...(retainedBasis === undefined ? {} : { retainedBasis: association(retainedBasis) }) } };
     },
     dispose() { versions.clear(); },
@@ -136,7 +136,7 @@ export function createPresentationSharedAdapter(initial: PresentationSharedAck) 
         ...(value.pptx.fontId !== undefined ? { fontId: value.pptx.fontId } : {}),
         ...(value.pptx.slicedFamilies ? { slicedFamilies: value.pptx.slicedFamilies } : {}),
         ...(value.pptx.slicedPlainStyles ? { slicedPlainStyles: value.pptx.slicedPlainStyles } : {}),
-        ...(value.pptx.slides ? { slides: value.pptx.slides, size: value.pptx.size } : {}),
+        ...(value.pptx.slides ? { slides: value.pptx.slides, sections: value.pptx.sections ?? [], size: value.pptx.size } : {}),
         ...(value.frame ? { frame: value.frame.payload } : value.pptx.activeSlideId === null ? { frame: null } : {}) };
     },
   };

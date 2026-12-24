@@ -1,8 +1,9 @@
 import { peerlessProposalFrameSource } from './peerlessFrameSource';
 import { AsyncProposalSlideStrip } from '../components/ProposalSlideStrip';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { useContextMenu } from '../../../../shared/react-toolbar/ContextMenu';
+import type { DeckSection, DeckSectionDraft } from '@betteroffice/pptx';
+import { menuSections, useContextMenu } from '../../../../shared/react-toolbar/ContextMenu';
 import { pptxContextMenuEntries } from '../contextMenu/menus';
 import type { PptxCommandStore } from '../commands/types';
 import { pptxCommandController } from '../commands/createPptxCommandStore';
@@ -11,12 +12,14 @@ import type { SlideFit } from '../fitSlideScale';
 import { useTranslation } from '../i18n';
 import { useMenuTranslation } from '../i18n/useMenuTranslation';
 import { slideActionStyles } from '../components/editorChromeStyles';
-import type { PeerlessConfirmedFrame, PeerlessViewSnapshot } from './peerlessViewStore';
-import { peerlessDeleteSlide, peerlessInsertSlide, peerlessMoveSlide } from './peerlessSlideCommands';
+import { moveSection, removeSection, renameSection, slideRows, splitSection, type SlideRow } from '../slideSections';
+import type { PeerlessConfirmedFrame } from './peerlessViewStore';
+import { peerlessDeleteSlide, peerlessInsertSlide, peerlessMoveSlide, peerlessSetSections } from './peerlessSlideCommands';
 import { activatePeerlessSlide, jumpPeerlessSlide, peerlessSlideKeyJump } from './peerlessNavigation';
 import { slideTitle } from './slideMirror';
 import { takeClipboardGesture } from '../../../../shared/keyboard/nativeGesture';
-import { peerlessPainterFactories, type PeerlessPresentation } from './usePeerlessPresentation';
+import { createSlidePreviewPainter } from './slidePreviewPainter';
+import type { PeerlessPresentation } from './usePeerlessPresentation';
 
 const SLIDE_PREVIEW_SETTLE_MS = 400;
 
@@ -84,30 +87,9 @@ const Preview = memo(function Preview({ frame, run, fit, previewFit, current }: 
       return Boolean(token && token.scale === fit.scale && token.dpr === fit.dpr && latest.current.current(token, run));
     };
     if (!canvas.current) return;
-    const painter = peerlessPainterFactories.frame(canvas.current, { ...fit, images: run.thumbnailImages ?? run.images,
-      retainLayers: false, current: valid, fontCoverage: run.fontCoverage?.thumbnails });
-    const view: PeerlessViewSnapshot = { confirmed: frame, selection: null, focused: false, caret: null,
-      selectionRects: [], composition: null, echo: null, activeLine: null, activeContextBytes: 0,
-      pending: [], waitingInputCount: 0, appliedThroughSeq: frame.frame.coversThroughSeq,
-      presentedThroughSeq: frame.frame.coversThroughSeq,
-      editState: { readOnly: true, canUndo: false, canRedo: false,
-        toolbar: { target: null, storedMarks: {}, formatting: null, alignment: null,
-          hyperlink: null, table: null, canEditText: false } },
-      thumbnails: new Map(), dirtyThumbnailIds: new Set<string>() };
-    let alive = true;
-    const paint = () => {
-      painter.paintFrame(frame, view);
-      const completion = painter.whenPainted();
-      return completion.then((painted) => {
-        if (painted && alive && painter.whenPainted() === completion) painter.freeze();
-      });
-    };
-    void paint().catch(() => {});
-    resume.current = async (current) => {
-      const completion = painter.whenPainted();
-      if (!await completion && current() && valid() && painter.whenPainted() === completion) await paint();
-    };
-    return () => { alive = false; resume.current = null; painter.dispose(); };
+    const painter = createSlidePreviewPainter(canvas.current, frame, run, fit, valid);
+    resume.current = (current) => painter.resume(current);
+    return () => { resume.current = null; painter.dispose(); };
   }, [frame, run, fit.scale, fit.dpr]);
   useEffect(() => {
     let alive = true;
@@ -117,7 +99,30 @@ const Preview = memo(function Preview({ frame, run, fit, previewFit, current }: 
   return <canvas ref={canvas} style={{ width: 128, display: 'block' }} aria-hidden="true" />;
 });
 
-const Slide = memo(function Slide({ id, name, index, total, active, disabled, frame, run, previewFit, current, onNavigate, orientation }: {
+/** Set when a collapsed section is dragged as a whole. */
+const SECTION_DRAG = 'application/x-pptx-section';
+const NO_SECTIONS: readonly DeckSection[] = [];
+
+const SectionName = memo(function SectionName({ section, onDone }: {
+  section: DeckSection; onDone(name: string | null): void;
+}) {
+  const { t } = useMenuTranslation();
+  const done = useRef(false);
+  const finish = (name: string | null) => { if (!done.current) { done.current = true; onDone(name); } };
+  return <input data-slide-section-name="" autoFocus defaultValue={section.name} style={styles.sectionName}
+    aria-label={t('contextMenu.renameSection')}
+    onFocus={(event) => event.currentTarget.select()}
+    onBlur={(event) => finish(event.currentTarget.value)}
+    onKeyDown={(event) => {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === 'Enter') finish(event.currentTarget.value);
+      if (event.key === 'Escape') finish(null);
+    }} />;
+});
+
+const Slide = memo(function Slide({ id, name, index, total, active, disabled, frame, run, previewFit, current, onNavigate, orientation, row, onToggleSection }: {
+  row: SlideRow; onToggleSection(id: string): void;
   id: string; name: string | null; index: number; total: number; active: boolean; disabled: boolean;
   frame: PeerlessConfirmedFrame | null | undefined; run: PeerlessPresentation;
   orientation: StripOrientation;
@@ -125,22 +130,32 @@ const Slide = memo(function Slide({ id, name, index, total, active, disabled, fr
   current(token: SlideFit, run: PeerlessPresentation): boolean;
   onNavigate(): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useMenuTranslation();
   const settled = useSettledPreview(frame, active, run);
+  const { cover, collapsed, child } = row;
   const fit = useMemo(() => settled ? previewFit(settled, run) : null, [settled, run, previewFit]);
   const counter = { current: index + 1, total };
   const title = frame ? slideTitle(frame.displayList) : name;
-  return <button type="button" disabled={disabled}
-    data-slide-id={id}
+  const slide = <button type="button" disabled={disabled}
+    data-slide-id={id} data-section-child={child ? '' : undefined}
     aria-label={title ? t('a11y.slideWithTitle', { ...counter, title }) : t('slides.canvasLabel', counter)}
-    aria-current={active ? 'page' : undefined} style={active ? styles.activeSlide : styles.slide}
+    aria-current={active ? 'page' : undefined}
+    style={{ ...(active ? styles.activeSlide : styles.slide), ...(child && orientation === 'vertical' ? styles.sectionChild : {}) }}
     draggable={!run.store.getSnapshot().editState.readOnly}
-    onDragStart={(event) => event.dataTransfer.setData('text/plain', id)}
+    onDragStart={(event) => {
+      event.dataTransfer.setData('text/plain', id);
+      if (cover && collapsed) event.dataTransfer.setData(SECTION_DRAG, cover.id);
+    }}
     onDragOver={(event) => event.preventDefault()}
     onDrop={(event) => {
       event.preventDefault();
       const source = event.dataTransfer.getData('text/plain');
-      if (run.client.state.slides.some((slide) => slide.id === source)) void peerlessMoveSlide(run, source, index).catch(() => {});
+      const { slides, sections = NO_SECTIONS } = run.client.state;
+      if (!slides.some((slide) => slide.id === source)) return;
+      const group = event.dataTransfer.getData(SECTION_DRAG);
+      const target = sections.find((section) => section.slideIds.includes(id));
+      void (group && target ? peerlessSetSections(run, moveSection(sections, group, target.id))
+        : peerlessMoveSlide(run, source, index)).catch(() => {});
     }}
     onPointerDown={(event) => {
       if (event.isPrimary !== false && event.button === 0 && !active && !disabled) run.prerenderSlide?.(id);
@@ -158,10 +173,10 @@ const Slide = memo(function Slide({ id, name, index, total, active, disabled, fr
       const jump = peerlessSlideKeyJump(event, orientation);
       if (!jump || event.defaultPrevented || event.currentTarget.ownerDocument.activeElement !== event.currentTarget) return;
       event.preventDefault();
-      const target = jumpPeerlessSlide(run, jump, id);
+      const buttons = [...event.currentTarget.closest('aside')?.querySelectorAll<HTMLButtonElement>('button[data-slide-id]') ?? []];
+      const target = jumpPeerlessSlide(run, jump, id, buttons.map((button) => button.dataset.slideId!));
       if (target === null) return;
-      const buttons = event.currentTarget.closest('aside')?.querySelectorAll<HTMLButtonElement>('button[data-slide-id]');
-      if (buttons) [...buttons].find((button) => button.dataset.slideId === target)?.focus();
+      buttons.find((button) => button.dataset.slideId === target)?.focus();
     }}
     onClick={() => {
       const presented = !active && run.presentPrerendered?.(id) === true;
@@ -170,10 +185,23 @@ const Slide = memo(function Slide({ id, name, index, total, active, disabled, fr
       onNavigate();
     }}>
     <span style={styles.number}>{index + 1}</span>
-    <span style={styles.preview}>
+    <span data-slide-stack={collapsed ? '' : undefined} style={collapsed ? { ...styles.preview, ...styles.stack } : styles.preview}>
       {settled && fit ? <Preview frame={settled} run={run} fit={fit} previewFit={previewFit} current={current} /> : <span style={styles.title}>{name ?? t('slides.fallbackTitle', { number: index + 1 })}</span>}
     </span>
   </button>;
+  if (!cover) return slide;
+  return <div data-slide-section={cover.id} data-collapsed={collapsed ? '' : undefined} style={styles.section}>
+    {slide}
+    {cover.slideIds.length > 1 && <button type="button" data-section-toggle="" style={styles.sectionToggle}
+      aria-expanded={!collapsed} aria-label={t('contextMenu.sectionLabel', { name: cover.name })} title={cover.name}
+      onClick={() => onToggleSection(cover.id)}>
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" style={collapsed ? styles.closedChevron : undefined}>
+        <path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>}
+    {collapsed && <span data-section-count="" style={styles.sectionCount}>
+      {t('contextMenu.sectionCount', { name: cover.name, count: cover.slideIds.length })}</span>}
+  </div>;
 });
 
 function SlideActions({ run, active, disabled }: { run: PeerlessPresentation; active?: string; disabled: boolean }) {
@@ -187,7 +215,7 @@ function SlideActions({ run, active, disabled }: { run: PeerlessPresentation; ac
   </div>;
 }
 
-export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, commands, onPicturePaste, previewFit, current, onNavigate, proposalId, previewSlideId, onPreviewSlide, orientation = 'vertical' }: {
+export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, commands, onPicturePaste, previewFit, current, onNavigate, proposalId, previewSlideId, onPreviewSlide, orientation = 'vertical', collapsedSections, onCollapsedSectionsChange }: {
   run: PeerlessPresentation; commands: PptxCommandStore; onPicturePaste?: (event: ClipboardEvent) => boolean; previewFit(frame: PeerlessConfirmedFrame, run: PeerlessPresentation): SlideFit | null;
   current(token: SlideFit, run: PeerlessPresentation): boolean;
   onNavigate(): void;
@@ -195,9 +223,25 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
   previewSlideId?: string | null;
   onPreviewSlide?(slideId: string): void;
   orientation?: StripOrientation;
+  collapsedSections?: readonly string[];
+  onCollapsedSectionsChange?(ids: string[]): void;
 }) {
   const { store, client } = run;
   const { t } = useMenuTranslation();
+  const [ownCollapsed, setOwnCollapsed] = useState<readonly string[]>([]);
+  const collapsedIds = collapsedSections ?? ownCollapsed;
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const latestCollapsed = useRef({ ids: collapsedIds, notify: onCollapsedSectionsChange });
+  latestCollapsed.current = { ids: collapsedIds, notify: onCollapsedSectionsChange };
+  const toggleSection = useCallback((id: string) => {
+    const { ids, notify } = latestCollapsed.current;
+    const next = ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+    setOwnCollapsed(next);
+    notify?.(next);
+  }, []);
+  const setSections = useCallback((sections: DeckSectionDraft[]) => {
+    void peerlessSetSections(run, sections).catch(() => {});
+  }, [run]);
   const strip = useRef<HTMLElement>(null);
   const subscribeMenu = useCallback((listener: () => void) => {
     const releases = [commands.subscribe(listener), store.subscribePresentation(listener)];
@@ -221,7 +265,20 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
       if (run.store.getSnapshot().confirmed?.frame.slideId !== slideId)
         void activatePeerlessSlide(run, slideId).catch(() => {});
       return { label: t('contextMenu.slide'), entries: () => {
-        const entries = pptxContextMenuEntries('slide', commands, t);
+        const { sections = NO_SECTIONS, slides } = run.client.state;
+        const section = sections.find((value) => value.slideIds.includes(slideId));
+        const entries = [...pptxContextMenuEntries('slide', commands, t), ...(store.getSnapshot().editState.readOnly ? []
+          : menuSections([[], [
+            { kind: 'item' as const, id: 'newSection', label: t('contextMenu.newSection'),
+              disabled: section?.slideIds[0] === slideId,
+              onSelect: () => setSections(splitSection(sections, slides.map((slide) => slide.id), slideId,
+                t('contextMenu.untitledSection'), t('contextMenu.defaultSection'))) },
+            ...(section ? [
+              { kind: 'item' as const, id: 'renameSection', label: t('contextMenu.renameSection'), onSelect: () => setRenaming(section.id) },
+              { kind: 'item' as const, id: 'removeSection', label: t('contextMenu.removeSection'),
+                onSelect: () => setSections(removeSection(sections, section.id)) },
+            ] : []),
+          ]]))];
         return run.store.getSnapshot().confirmed?.frame.slideId === slideId ? entries
           : entries.map((entry) => entry.kind === 'item' ? { ...entry, disabled: true } : entry);
       } };
@@ -234,18 +291,19 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
     return () => { offStructure(); offPresentation(); };
   }, [store]);
   const snapshot = useMemo(() => {
-    let previous: { active: string | undefined; disabled: boolean; slides: { id: string; name: string | null;
+    let previous: { active: string | undefined; disabled: boolean; sections: readonly DeckSection[]; slides: { id: string; name: string | null;
       frame: PeerlessConfirmedFrame | null | undefined }[] } | undefined;
     return () => {
       const view = store.getSnapshot();
       const active = view.confirmed?.frame.slideId;
       const disabled = !run.current || Boolean(run.failure);
+      const sections = client.state.sections ?? NO_SECTIONS;
       const slides = client.state.slides.map((slide) => ({ id: slide.id, name: slide.name,
         frame: slide.id === active ? view.confirmed : view.thumbnails.get(slide.id) }));
-      if (previous && previous.active === active && previous.disabled === disabled && previous.slides.length === slides.length &&
+      if (previous && previous.active === active && previous.disabled === disabled && previous.sections === sections && previous.slides.length === slides.length &&
         slides.every((slide, index) => slide.id === previous!.slides[index]!.id &&
           slide.name === previous!.slides[index]!.name && slide.frame === previous!.slides[index]!.frame)) return previous;
-      previous = { active, disabled, slides };
+      previous = { active, disabled, sections, slides };
       return previous;
     };
   }, [store, client, run]);
@@ -268,6 +326,9 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
   useLayoutEffect(() => {
     revealSlide(strip.current?.querySelector<HTMLButtonElement>('button[aria-current="page"]') ?? null);
   }, [activeIndex, view.active, proposalId, revealSlide, run]);
+  const rows = useMemo(() => slideRows(view.slides.map((slide) => slide.id), view.sections, new Set(collapsedIds)),
+    [view, collapsedIds]);
+  const slidesById = new Map(view.slides.map((slide, index) => [slide.id, { slide, index }]));
   const readStrip = useCallback((id: string) => client.access!('proposalSlideStrip', id), [client, view]);
   const loadProposalSlide = useCallback((slideId: string) => peerlessProposalFrameSource(run, proposalId!, slideId), [run, proposalId, view]);
   return <div data-pptx-slide-strip="" style={horizontal ? { ...styles.strip, ...styles.horizontalStrip } : styles.strip}>
@@ -284,8 +345,18 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
       {proposalId && onPreviewSlide ? <AsyncProposalSlideStrip id={proposalId} read={readStrip}
         load={loadProposalSlide} fontCoverage={run.fontCoverage?.thumbnails}
         selectedSlideId={previewSlideId ?? view.active} onSelect={onPreviewSlide} horizontal={horizontal} activeButtonRef={revealSlide} />
-        : view.slides.map((slide, index) => <Slide key={slide.id} {...slide} index={index} total={view.slides.length} active={slide.id === view.active}
-        disabled={view.disabled} run={run} previewFit={previewFit} current={current} onNavigate={onNavigate} orientation={orientation} />)}
+        : rows.map((row) => {
+          const { slide, index } = slidesById.get(row.id)!;
+          const active = row.collapsed ? row.cover!.slideIds.includes(view.active ?? '') : slide.id === view.active;
+          return <Fragment key={slide.id}>
+            {row.cover && row.cover.id === renaming && <SectionName section={row.cover} onDone={(name) => {
+              setRenaming(null);
+              if (name?.trim() && name.trim() !== row.cover!.name) setSections(renameSection(view.sections, row.cover!.id, name.trim()));
+            }} />}
+            <Slide {...slide} index={index} total={view.slides.length} active={active} row={row} onToggleSection={toggleSection}
+              disabled={view.disabled} run={run} previewFit={previewFit} current={current} onNavigate={onNavigate} orientation={orientation} />
+          </Fragment>;
+        })}
     </aside><SlideActions run={run} active={view.active} disabled={view.disabled} />{contextMenu.element}</div>;
 });
 
@@ -304,6 +375,16 @@ const styles: Record<string, CSSProperties> = {
     border: '2px solid transparent', borderRadius: 5, background: 'transparent', cursor: 'pointer' },
   activeSlide: { display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', marginBottom: 12, padding: 4,
     border: '2px solid #325ee6', borderRadius: 5, background: 'transparent', cursor: 'pointer' },
+  section: { position: 'relative', minWidth: 0 },
+  sectionChild: { padding: '4px 4px 4px 22px' },
+  sectionToggle: { position: 'absolute', top: 24, left: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: 18, height: 18, padding: 0, border: 0, borderRadius: 4, background: 'transparent', color: '#647087', cursor: 'pointer' },
+  closedChevron: { transform: 'rotate(-90deg)' },
+  sectionCount: { display: 'block', margin: '-6px 0 12px 28px', overflow: 'hidden', textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap', fontSize: 11, color: '#647087', pointerEvents: 'none' },
+  sectionName: { width: '100%', marginBottom: 4, padding: '3px 6px', border: '1px solid #325ee6', borderRadius: 5,
+    boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 12 },
+  stack: { marginBottom: 6, boxShadow: '0 0 0 1px #d8dee9, 0 4px 0 -1px #ffffff, 0 4px 0 0 #d8dee9, 0 7px 0 -2px #ffffff, 0 7px 0 -1px #d8dee9' },
   number: { width: 18, flex: '0 0 auto', paddingTop: 3, fontSize: 11, color: '#647087', textAlign: 'right' },
   preview: { display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, background: '#ffffff',
     boxShadow: '0 1px 4px rgba(20, 31, 50, 0.16)' },

@@ -500,7 +500,8 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
       <PeerlessImagePicker input={picker} origin={pictureOrigin} onError={(error) => callbacks.current.onError?.(error)} />
       {(props.showSlidePanel !== false || review.diff && review.selectedId) && chrome && slides && (slides.length > 0 || review.diff && review.selectedId) && <PeerlessSlideStrip run={chrome} commands={commands} onPicturePaste={picturePaste} previewFit={previewFit} current={current}
         onNavigate={navigate} proposalId={review.diff ? review.selectedId : null} previewSlideId={review.slideVersion && review.slideVersion !== chrome.client.state.version ? null : review.slideId}
-        onPreviewSlide={previewSlide} orientation={compact ? 'horizontal' : 'vertical'} />}
+        onPreviewSlide={previewSlide} orientation={compact ? 'horizontal' : 'vertical'}
+        collapsedSections={props.collapsedSections} onCollapsedSectionsChange={props.onCollapsedSectionsChange} />}
       <div style={compact ? styles.workspaceRow : styles.contents}>
       {plugins.managed && <PluginDock host={plugins.host} placement="left" activations={plugins.activations.filter((entry) => entry.plugin.panel?.placement === 'left')} available={available} />}
       <div ref={stage} role="application" aria-label={t('editor.appLabel')} tabIndex={0}

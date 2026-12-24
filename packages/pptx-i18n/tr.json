@@ -290,7 +290,14 @@
     "text": "Metin menüsü",
     "shape": "Şekil menüsü",
     "table": "Tablo menüsü",
-    "slide": "Slayt menüsü"
+    "slide": "Slayt menüsü",
+    "newSection": "Buradan yeni bölüm",
+    "renameSection": "Bölümü yeniden adlandır",
+    "removeSection": "Bölümü kaldır",
+    "sectionLabel": "Bölüm {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Başlıksız bölüm",
+    "defaultSection": "Varsayılan bölüm"
   },
   "keys": {
     "ctrl": "Ctrl",

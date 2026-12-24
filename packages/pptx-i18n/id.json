@@ -290,7 +290,14 @@
     "text": "Menu teks",
     "shape": "Menu bentuk",
     "table": "Menu tabel",
-    "slide": "Menu slide"
+    "slide": "Menu slide",
+    "newSection": "Bagian baru dari sini",
+    "renameSection": "Ganti nama bagian",
+    "removeSection": "Hapus bagian",
+    "sectionLabel": "Bagian {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Bagian tanpa judul",
+    "defaultSection": "Bagian default"
   },
   "keys": {
     "ctrl": "Ctrl",

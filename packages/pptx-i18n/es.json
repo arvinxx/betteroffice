@@ -290,7 +290,14 @@
     "text": "Menú de texto",
     "shape": "Menú de forma",
     "table": "Menú de tabla",
-    "slide": "Menú de diapositiva"
+    "slide": "Menú de diapositiva",
+    "newSection": "Nueva sección desde aquí",
+    "renameSection": "Cambiar nombre de la sección",
+    "removeSection": "Quitar sección",
+    "sectionLabel": "Sección {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Sección sin título",
+    "defaultSection": "Sección predeterminada"
   },
   "keys": {
     "ctrl": "Ctrl",

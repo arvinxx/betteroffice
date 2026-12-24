@@ -290,7 +290,14 @@
     "text": "Textmenü",
     "shape": "Formmenü",
     "table": "Tabellenmenü",
-    "slide": "Folienmenü"
+    "slide": "Folienmenü",
+    "newSection": "Neuer Abschnitt ab hier",
+    "renameSection": "Abschnitt umbenennen",
+    "removeSection": "Abschnitt entfernen",
+    "sectionLabel": "Abschnitt {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Abschnitt ohne Titel",
+    "defaultSection": "Standardabschnitt"
   },
   "keys": {
     "ctrl": "Strg",

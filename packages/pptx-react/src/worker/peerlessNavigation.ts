@@ -21,9 +21,10 @@ export function peerlessPendingSlideId(run: PeerlessPresentation): string | null
   return targets.get(run)?.slideId ?? null;
 }
 
-export function jumpPeerlessSlide(run: PeerlessPresentation, jump: SlideJump, fromSlideId?: string): string | null {
+export function jumpPeerlessSlide(run: PeerlessPresentation, jump: SlideJump, fromSlideId?: string,
+  visibleIds?: readonly string[]): string | null {
   if (!run.current) return null;
-  const slides = run.client.state.slides;
+  const slides = visibleIds ? run.client.state.slides.filter((slide) => visibleIds.includes(slide.id)) : run.client.state.slides;
   const active = targets.get(run)?.slideId ?? run.store.getSnapshot().confirmed?.frame.slideId;
   const slideId = fromSlideId ?? active;
   const index = slides.findIndex((slide) => slide.id === slideId);

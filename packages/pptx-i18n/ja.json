@@ -290,7 +290,14 @@
     "text": "テキストメニュー",
     "shape": "図形メニュー",
     "table": "表メニュー",
-    "slide": "スライドメニュー"
+    "slide": "スライドメニュー",
+    "newSection": "ここから新しいセクション",
+    "renameSection": "セクション名の変更",
+    "removeSection": "セクションの削除",
+    "sectionLabel": "セクション {name}",
+    "sectionCount": "{name} · {count} 枚",
+    "untitledSection": "タイトルなしのセクション",
+    "defaultSection": "既定のセクション"
   },
   "keys": {
     "ctrl": "Ctrl",

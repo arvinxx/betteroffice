@@ -290,7 +290,14 @@
     "text": "Меню тексту",
     "shape": "Меню фігури",
     "table": "Меню таблиці",
-    "slide": "Меню слайда"
+    "slide": "Меню слайда",
+    "newSection": "Новий розділ звідси",
+    "renameSection": "Перейменувати розділ",
+    "removeSection": "Видалити розділ",
+    "sectionLabel": "Розділ {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Розділ без назви",
+    "defaultSection": "Розділ за замовчуванням"
   },
   "keys": {
     "ctrl": "Ctrl",

@@ -290,7 +290,14 @@
     "text": "Menu văn bản",
     "shape": "Menu hình dạng",
     "table": "Menu bảng",
-    "slide": "Menu trang chiếu"
+    "slide": "Menu trang chiếu",
+    "newSection": "Mục mới từ đây",
+    "renameSection": "Đổi tên mục",
+    "removeSection": "Xóa mục",
+    "sectionLabel": "Mục {name}",
+    "sectionCount": "{name} · {count}",
+    "untitledSection": "Mục không có tiêu đề",
+    "defaultSection": "Mục mặc định"
   },
   "keys": {
     "ctrl": "Ctrl",

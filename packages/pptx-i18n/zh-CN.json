@@ -290,7 +290,14 @@
     "text": "文本菜单",
     "shape": "形状菜单",
     "table": "表格菜单",
-    "slide": "幻灯片菜单"
+    "slide": "幻灯片菜单",
+    "newSection": "从此页新建分组",
+    "renameSection": "重命名分组",
+    "removeSection": "取消分组",
+    "sectionLabel": "分组 {name}",
+    "sectionCount": "{name} · {count} 页",
+    "untitledSection": "新分组",
+    "defaultSection": "默认分组"
   },
   "keys": {
     "ctrl": "Ctrl",
