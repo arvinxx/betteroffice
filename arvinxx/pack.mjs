@@ -45,7 +45,8 @@ const readme = (name) => `# ${OURS[name]}
 Built from [\`${commit.slice(0, 7)}\`](${repository}/commit/${commit}), which is the project's \`main\` branch with:
 
 - shapes, pictures and groups that can be rotated ([#3540](https://github.com/openooxml/betteroffice/pull/3540), open upstream);
-- charts drawn with the colors, markers, curves and axes their file declares.
+- charts drawn with the colors, markers, curves and axes their file declares;
+- slide sections that can be read, edited and saved, grouped in the slide panel.
 
 Install under the original name, so imports stay the same:
 
