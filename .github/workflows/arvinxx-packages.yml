@@ -137,7 +137,7 @@ jobs:
         run: bun run build:fonts && bun run build:pptx
 
       - name: Test the engine
-        run: cargo test --locked -p betteroffice-pptx-render -p betteroffice-pptx-parse -p betteroffice-pptx-edit
+        run: cargo test --locked -p betteroffice-pptx-render -p betteroffice-pptx-parse -p betteroffice-pptx-edit --features betteroffice-pptx-edit/engine
 
       - name: Test the packages
         run: bun test --isolate packages/pptx packages/pptx-react
