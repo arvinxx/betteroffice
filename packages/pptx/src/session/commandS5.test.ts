@@ -23,6 +23,21 @@ function list(text = 'alpha beta\nx\nalpha beta', lines = [line(0, 10, 0), line(
     background: { kind: 'solid', color: '#ffffff' }, primitives: [box] };
 }
 
+test('points pass through layout and master shapes unless they are asked for', () => {
+  const source = list();
+  const box = source.primitives[0] as TextBoxPrimitive;
+  for (const shapeId of ['layout:ppt/slideLayouts/slideLayout1.xml:0', 'master:ppt/slideMasters/slideMaster1.xml:0:1']) {
+    const inherited = { ...box, shapeId };
+    for (const index of [indexGeometry, indexHitGeometry]) {
+      const alone = index({ ...source, primitives: [inherited] });
+      expect(hitGeometry(alone, { x: 20, y: 10 })).toBeNull();
+      expect(hitGeometry(alone, { x: 1, y: 1 }, undefined, 1)).toBeNull();
+      expect(hitGeometry(alone, { x: 20, y: 10 }, undefined, undefined, true)).toMatchObject({ kind: 'text', shapeId });
+      expect(hitGeometry(index({ ...source, primitives: [inherited, box] }), { x: 20, y: 10 })).toMatchObject({ shapeId: 'box' });
+    }
+  }
+});
+
 test('full and compact hit geometry follow a rotated bent connector detour', () => {
   const connector: ShapePrimitive = {
     kind: 'shape', objectId: 2, shapeId: 'connector', name: 'Connector', geometry: 'bentConnector3',

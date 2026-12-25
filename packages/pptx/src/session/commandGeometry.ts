@@ -1,4 +1,5 @@
 import { connectorHit, containsConnector } from '../../../../shared/bentConnectorHit';
+import { isInheritedShapeId } from '../../../../shared/pptxInheritedShapes';
 import { isTextPlaceholderType } from '../../../../shared/pptxPlaceholders';
 import type { HitTestResult, PositionedTextLine, SlideDisplayList, SlidePrimitive, TextBoxPrimitive } from '../types';
 import type { PresentationCommandFrame, PresentationCommandMotion, PresentationCommandSelected, PresentationCommandSelection } from './commandProtocol';
@@ -192,10 +193,12 @@ export function selectionGeometry(index: CommandGeometryIndex, selection: Presen
   return { caret, selectionRects };
 }
 
+/** Layout and master shapes cannot be selected on a slide, so a point passes through them unless `inherited` is set. */
 export function hitGeometry(index: Pick<CommandHitGeometryIndex, 'hits'>, point: { x: number; y: number },
-  target?: PresentationCommandSelection | null, borderScale?: number): (HitTestResult & { affinity?: PresentationCommandSelection['affinity'] }) | null {
+  target?: PresentationCommandSelection | null, borderScale?: number, inherited = false): (HitTestResult & { affinity?: PresentationCommandSelection['affinity'] }) | null {
   for (let i = index.hits.length - 1; i >= 0; i -= 1) {
     const entry = index.hits[i];
+    if (!target && !inherited && isInheritedShapeId(entry.primitive.shapeId ?? '')) continue;
     let local = point;
     let clipped = false;
     for (const primitive of entry.transforms) {

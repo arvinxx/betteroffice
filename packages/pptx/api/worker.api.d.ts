@@ -797,10 +797,11 @@ export declare function selectionGeometry(index: CommandGeometryIndex, selection
     caret: CommandRect | null;
     selectionRects: CommandRect[];
 };
+/** Layout and master shapes cannot be selected on a slide, so a point passes through them unless `inherited` is set. */
 export declare function hitGeometry(index: Pick<CommandHitGeometryIndex, 'hits'>, point: {
     x: number;
     y: number;
-}, target?: PresentationCommandSelection | null, borderScale?: number): (HitTestResult & {
+}, target?: PresentationCommandSelection | null, borderScale?: number, inherited?: boolean): (HitTestResult & {
     affinity?: PresentationCommandSelection['affinity'];
 }) | null;
 interface CellHit {

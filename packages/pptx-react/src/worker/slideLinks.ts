@@ -51,7 +51,7 @@ function coveredByArtwork(list: SlideDisplayList, path: readonly SlidePrimitive[
 export function slideLinkAt(list: SlideDisplayList, point: SlidePoint): TextLinkTarget | null {
   if (point.x < 0 || point.y < 0 || point.x > list.width || point.y > list.height) return null;
   const index = pluginGeometryIndex(list);
-  const hit = hitGeometry(index, point);
+  const hit = hitGeometry(index, point, undefined, undefined, true);
   if (hit?.kind !== 'text') return null;
   for (const { primitive, transforms } of index.hits) {
     if (primitive.kind !== 'textBox' || primitive.shapeId !== hit.shapeId || primitive.storyId !== hit.storyId) continue;

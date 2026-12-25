@@ -1,4 +1,5 @@
 import type { ShapeAltText, SlideDisplayList, SlidePrimitive, TextLanguage, TextLink, TextLinkTarget } from '@betteroffice/pptx';
+import { isInheritedShapeId } from '../../../../shared/pptxInheritedShapes';
 import { sanitizeHref } from '../../../../shared/safeHref';
 
 export interface SlideMirrorSegment {
@@ -61,7 +62,6 @@ export function sameSlideLink(a: TextLinkTarget | undefined, b: TextLinkTarget |
     : a.kind === 'jump' && b.kind === 'jump' && a.jump === b.jump;
 }
 
-const inherited = (shapeId: string) => shapeId.startsWith('master:') || shapeId.startsWith('layout:');
 const spoken = (text: string) => text.replace(/[\s\u000b]+/g, ' ');
 
 const midWord = (before: string, after: string) => {
@@ -307,7 +307,7 @@ export function slideMirrorItems(list: SlideDisplayList, picture: string): Slide
     ]);
     title.paragraphs = [mirrorParagraph(parts, true)!];
   }
-  return [...ordered.filter((value) => !inherited(value.key)), ...ordered.filter((value) => inherited(value.key))];
+  return [...ordered.filter((value) => !isInheritedShapeId(value.key)), ...ordered.filter((value) => isInheritedShapeId(value.key))];
 }
 
 /** The text of the slide's title placeholder, when it has any. */
