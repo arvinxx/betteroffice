@@ -4664,7 +4664,21 @@ fn scatter_x_scale(family: PlotFamily<'_>, plot: PlotArea) -> ValueScale {
         && max > 0.0
         && max - min > max / 6.0
     {
-        return normalized((min.min(0.0), max), ValueRangeRule::Value);
+        let scale = normalized((min.min(0.0), max), ValueRangeRule::Value);
+        let span = scale.max - scale.min;
+        let roomy = nice_unit(span / target_intervals(plot.w));
+        if axis.is_some_and(|axis| axis.major_unit.is_some())
+            || scale.unit >= roomy
+            || roomy >= span
+        {
+            return scale;
+        }
+        return ValueScale {
+            min: round_to_unit(scale.min, roomy, false),
+            max: round_to_unit(scale.max, roomy, true),
+            unit: roomy,
+            ..scale
+        };
     }
     if !(max - min).is_finite() || max <= min {
         (min, max) = (min.min(0.0), min.min(0.0) + 1.0);
@@ -7447,6 +7461,32 @@ mod tests {
             assert_eq!((scale.min, scale.max), bounds, "{x:?}");
             assert_eq!(scale.unit, unit, "{x:?}");
         }
+    }
+
+    #[test]
+    fn a_narrow_scatter_chart_labels_fewer_x_ticks() {
+        let x = [1.0, 9.0];
+        let data = source(&[1.0, 2.0]);
+        let ticks = |width: f64| {
+            let mut xy = series("XY", &data);
+            xy.x_values = &x;
+            let chart = grouped("scatter", group("scatter", vec![xy]));
+            let label = PlotTextStyle::default().resolve(CHART_LABEL_SIZE_PX, 400);
+            let views = vec![series_views(
+                &chart.plot_groups[0].series,
+                &mut ScanBudget::new(),
+            )];
+            let plot = PlotArea {
+                w: width,
+                ..xy_plot()
+            };
+            axis_ticks(
+                scatter_x_scale(plot_families(&chart, &views, &label)[0], plot),
+                None,
+            )
+        };
+        assert_eq!(ticks(240.0).len(), 11);
+        assert_eq!(ticks(80.0), [0.0, 5.0, 10.0]);
     }
 
     #[test]
